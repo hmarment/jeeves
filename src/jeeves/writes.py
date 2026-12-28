@@ -228,7 +228,15 @@ def _errand_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
 
 
 def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
-    tasks = {task.id: task for task in snapshot.tasks}
+    inferred_confidential = {
+        i.task_id for i in result.changes if i.field == "confidential" and i.new is True
+    }
+    tasks = {
+        task.id: task.model_copy(update={"confidential": True})
+        if task.id in inferred_confidential
+        else task
+        for task in snapshot.tasks
+    }
     heading = (
         "## Change log"
         if mode == "auto"

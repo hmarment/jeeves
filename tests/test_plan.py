@@ -192,7 +192,7 @@ def test_normal_day_has_no_no_focus_output():
 
 def test_birthday_messages_do_not_use_slots():
     tasks = [make_task(f"w{i}") for i in range(5)] + [
-        make_task("m1", title="Message Cam — happy birthday", due=TODAY),
+        make_task("m1", title="Message Ann — happy birthday", due=TODAY),
         make_task("m2", title="Message Di — happy birthday", due=date(2026, 9, 17)),
     ]
     result = decide(make_snapshot(tasks))
@@ -209,7 +209,7 @@ def test_birthday_messages_do_not_use_slots():
 def test_unsent_message_planned_yesterday_is_replanned_without_a_deferral():
     message = make_task(
         "m",
-        title="Message Cam — happy birthday",
+        title="Message Ann — happy birthday",
         due=YESTERDAY,
         status="Today",
         planned_by_pa=YESTERDAY,
@@ -226,3 +226,15 @@ def test_new_tasks_are_listed_with_their_inferences_before_they_are_applied():
     result = decide(snapshot)
     assert [(i.task_id, i.size) for i in result.new_tasks] == [("n", "S")]
     assert result.new_tasks_more == 0
+
+
+def test_manual_today_task_that_does_not_fit_is_shown_not_dropped():
+    events = [make_event("a", at(9), at(16, 30), title="Workshop")]
+    result = decide(
+        make_snapshot([make_task("w", status="Today", last_edited=YESTERDAY)], events)
+    )
+    assert result.no_focus is False
+    assert result.must_do_ids == []
+    assert [(i.task_id, i.reason) for i in result.also_relevant] == [
+        ("w", "no focus time")
+    ]

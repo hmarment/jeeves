@@ -393,3 +393,19 @@ def test_no_new_tasks_means_no_section():
     snapshot = make_snapshot([make_task("t1", title="A"), make_task("t2", title="B")])
     out = build_writes(snapshot, result(), {"pages": []}, "db", "propose-only")
     assert "## New tasks" not in out["plan_writes"][0]["body_lines"]
+
+
+def test_inferred_confidential_title_is_hidden_in_the_no_focus_section():
+    snapshot = make_snapshot([make_task("t1", title="Hire CRO")])
+    res = result(
+        must_do_ids=[],
+        quick_win_ids=[],
+        changes=[change("t1", "confidential", False, True, "inferred")],
+        blocks_create=[],
+        no_focus=True,
+        no_focus_due_today_ids=["t1"],
+    )
+    body = build_writes(snapshot, res, {"pages": []}, "db", "propose-only")[
+        "plan_writes"
+    ][0]["body_lines"]
+    assert "Hire CRO" not in "\n".join(body)

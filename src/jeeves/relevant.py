@@ -29,11 +29,7 @@ def birthday_ids(tasks: list[Task], today: date) -> list[str]:
 
 
 def birthday_message_ids(tasks: list[Task], today: date) -> list[str]:
-    messages = [
-        task
-        for task in tasks
-        if task.status in SELECTABLE_STATUSES and task.is_birthday_message
-    ]
+    messages = [task for task in tasks if task.is_open and task.is_birthday_message]
     return [task.id for task in _due_by_horizon(messages, today)]
 
 
@@ -84,12 +80,14 @@ def also_relevant(
             and today <= task.due <= horizon_end
         )
         reason = _reason(task, today, horizon_end, declined) if plannable else None
+        if reason is None and task.status == "Today" and task.id in capacity_skipped:
+            reason = "no focus time"
+        elif reason is not None and task.id in capacity_skipped:
+            reason += "; no focus time"
         if reason is None:
             continue
         if task.size == "L":
             reason += "; L, needs splitting"
-        if task.id in capacity_skipped:
-            reason += "; no focus time"
         found.append((task, reason))
     found.sort(key=lambda item: _rank_key(item[0], today, horizon_end))
     shown = [AlsoRelevant(task_id=t.id, reason=r) for t, r in found[:LIMIT]]

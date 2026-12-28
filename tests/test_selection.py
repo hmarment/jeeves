@@ -182,3 +182,13 @@ def test_manual_today_is_subject_to_capacity():
     result = pick([make_task("mine", status="Today")], focus=40)
     assert result.must_do_ids == []
     assert result.capacity_skipped_ids == ["mine"]
+
+
+def test_no_quick_wins_on_a_day_without_focus_time():
+    tasks = [
+        make_task("s", size="S"),
+        make_task("hard_s", size="S", due=TODAY, deadline_type="Hard"),
+    ]
+    result = pick(tasks, focus=0)
+    assert result.quick_win_ids == []
+    assert result.no_focus_due_today_ids == ["hard_s"]

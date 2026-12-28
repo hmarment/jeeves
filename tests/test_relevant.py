@@ -116,3 +116,16 @@ def test_birthday_messages_are_planned_however_late_up_to_two_days_ahead():
     ]
     assert birthday_message_ids(tasks, TODAY) == ["old", "soon"]
     assert birthday_ids(tasks, TODAY) == ["gift"]
+
+
+def test_birthday_message_in_the_backlog_is_still_listed():
+    task = make_task(
+        "m", title="Message Ann — happy birthday", status="Backlog", due=TODAY
+    )
+    assert birthday_message_ids([task], TODAY) == ["m"]
+
+
+def test_manual_today_task_skipped_for_capacity_is_still_listed():
+    task = make_task("w", status="Today")
+    shown, _ = also_relevant([task], set(), TODAY, HORIZON, set(), set(), {"w"})
+    assert [(i.task_id, i.reason) for i in shown] == [("w", "no focus time")]
