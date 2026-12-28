@@ -60,7 +60,7 @@ def test_manual_today_tasks_are_ranked_first():
         make_task("hard", due=TODAY, deadline_type="Hard"),
         make_task("mine", status="Today"),
     ]
-    assert pick(tasks).must_do_ids[:2] == ["mine", "hard"]
+    assert pick(tasks).must_do_ids[:2] == ["hard", "mine"]
 
 
 def test_small_tasks_go_to_quick_wins_most_overdue_first():
@@ -103,19 +103,22 @@ def test_parked_task_with_overdue_hard_date_is_left_parked():
     assert pick(tasks).must_do_ids == ["soon"]
 
 
-def test_top_work_must_do_is_planned_on_a_short_day():
-    result = pick([make_task("w0"), make_task("w1")], focus=80)
-    assert result.must_do_ids == ["w0"]
-    assert result.over_capacity_minutes == 40
+def test_first_work_task_no_longer_bypasses_capacity():
+    result = pick([make_task("big")], focus=40)
+    assert result.must_do_ids == []
+    assert result.capacity_skipped_ids == ["big"]
 
 
-def test_kept_tasks_are_forced_and_ranked_first():
+def test_kept_tasks_are_ranked_first_but_subject_to_capacity():
     tasks = [
         make_task("prio", priority="Very High"),
         make_task("k", status="Today", planned_by_pa=YESTERDAY),
     ]
-    result = select(tasks, TODAY, HORIZON, 0, Preferences(), set(), kept={"k"})
+    result = select(tasks, TODAY, HORIZON, 120, Preferences(), set(), kept={"k"})
     assert result.must_do_ids == ["k"]
+    result = select(tasks, TODAY, HORIZON, 40, Preferences(), set(), kept={"k"})
+    assert result.must_do_ids == []
+    assert result.capacity_skipped_ids == ["k", "prio"]
 
 
 def test_birthday_tasks_never_take_must_do_or_quick_win_slots():
@@ -135,3 +138,47 @@ def test_errand_tagged_tasks_stay_out_of_the_desk_quick_wins():
         make_task("desk", size="S"),
     ]
     assert pick(tasks).quick_win_ids == ["desk"]
+
+
+def test_hard_overdue_is_subject_to_capacity():
+    old = make_task("old", due=date(2026, 10, 1), deadline_type="Hard")
+    result = pick([old], focus=40)
+    assert result.must_do_ids == []
+    assert result.capacity_skipped_ids == ["old"]
+
+
+def test_hard_due_today_still_forced_between_minimum_block_and_budget():
+    result = pick([make_task("hard", due=TODAY, deadline_type="Hard")], focus=40)
+    assert result.must_do_ids == ["hard"]
+    assert result.over_capacity_minutes == 80
+
+
+def test_below_minimum_block_plans_no_work_must_dos():
+    tasks = [
+        make_task("hard", due=TODAY, deadline_type="Hard"),
+        make_task("plain"),
+    ]
+    result = pick(tasks, focus=20)
+    assert result.must_do_ids == []
+    assert result.no_focus_due_today_ids == ["hard"]
+    assert result.capacity_skipped_ids == ["plain"]
+
+
+def test_below_minimum_block_keeps_personal_must_do():
+    result = pick([make_task("p", area="Personal")], focus=0)
+    assert result.must_do_ids == ["p"]
+
+
+def test_exactly_minimum_block_is_a_normal_day():
+    plain = pick([make_task("w")], focus=30)
+    assert plain.no_focus_due_today_ids == []
+    assert plain.must_do_ids == []
+    hard = pick([make_task("hard", due=TODAY, deadline_type="Hard")], focus=30)
+    assert hard.must_do_ids == ["hard"]
+    assert hard.no_focus_due_today_ids == []
+
+
+def test_manual_today_is_subject_to_capacity():
+    result = pick([make_task("mine", status="Today")], focus=40)
+    assert result.must_do_ids == []
+    assert result.capacity_skipped_ids == ["mine"]
