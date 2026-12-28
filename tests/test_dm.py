@@ -25,3 +25,17 @@ def test_dm_hides_confidential_title():
 def test_dm_counts_birthday_tasks():
     assert "🎂 2 birthday tasks due or late." in render_dm(TODAY, 60, None, 0, 0, 2)
     assert "birthday" not in render_dm(TODAY, 60, None, 0, 0)
+
+
+def test_dm_says_when_there_is_no_focus_time():
+    text = render_dm(TODAY, 0, None, 0, 0, no_focus=True)
+    assert "No focus time today." in text
+
+
+def test_dm_counts_birthday_messages_separately():
+    text = render_dm(TODAY, 60, None, 0, 0, birthday_messages=2)
+    assert "🎂 2 birthday messages to send." in text
+    assert "birthday task" not in text
+    assert "1 birthday message to send." in render_dm(
+        TODAY, 60, None, 0, 0, birthday_messages=1
+    )

@@ -162,3 +162,79 @@ def test_declined_task_with_hard_date_today_is_still_planned():
     )
     result = decide(make_snapshot([task], yesterday_plan=plan))
     assert result.must_do_ids == ["h"]
+
+
+def test_zero_focus_day_lists_due_today_tasks_and_droppable_meetings():
+    events = [
+        make_event("a", at(9), at(13), title="Morning block"),
+        make_event("b", at(12), at(17, 30), title="Afternoon block"),
+    ]
+    tasks = [make_task("hard", due=TODAY, deadline_type="Hard"), make_task("plain")]
+    result = decide(make_snapshot(tasks, events))
+    assert result.status == "planned"
+    assert result.no_focus is True
+    assert result.must_do_ids == []
+    assert result.no_focus_due_today_ids == ["hard"]
+    assert [m.title for m in result.droppable_meetings] == [
+        "Morning block",
+        "Afternoon block",
+    ]
+    assert result.blocks_create == []
+    assert "No focus time today." in result.dm_text
+
+
+def test_normal_day_has_no_no_focus_output():
+    result = decide(make_snapshot([make_task("w")]))
+    assert result.no_focus is False
+    assert result.droppable_meetings == []
+    assert result.no_focus_due_today_ids == []
+
+
+def test_birthday_messages_do_not_use_slots():
+    tasks = [make_task(f"w{i}") for i in range(5)] + [
+        make_task("m1", title="Message Ann — happy birthday", due=TODAY),
+        make_task("m2", title="Message Di — happy birthday", due=date(2026, 9, 17)),
+    ]
+    result = decide(make_snapshot(tasks))
+    assert result.must_do_ids == ["w0", "w1", "w2"]
+    assert result.birthday_message_ids == ["m2", "m1"]
+    planned = {
+        c.task_id for c in result.changes if c.field == "status" and c.new == "Today"
+    }
+    assert {"m1", "m2"} <= planned
+    assert "m1" not in result.must_do_ids + result.quick_win_ids
+    assert "2 birthday messages to send." in result.dm_text
+
+
+def test_unsent_message_planned_yesterday_is_replanned_without_a_deferral():
+    message = make_task(
+        "m",
+        title="Message Ann — happy birthday",
+        due=YESTERDAY,
+        status="Today",
+        planned_by_pa=YESTERDAY,
+    )
+    result = decide(make_snapshot([message]))
+    assert result.birthday_message_ids == ["m"]
+    assert not [c for c in result.changes if c.field == "deferrals"]
+    assert any(c.field == "planned_by_pa" and c.new == TODAY for c in result.changes)
+
+
+def test_new_tasks_are_listed_with_their_inferences_before_they_are_applied():
+    task = make_task("n", created=YESTERDAY, size=None)
+    snapshot = make_snapshot([task], inferences={"n": Inference(size="S")})
+    result = decide(snapshot)
+    assert [(i.task_id, i.size) for i in result.new_tasks] == [("n", "S")]
+    assert result.new_tasks_more == 0
+
+
+def test_manual_today_task_that_does_not_fit_is_shown_not_dropped():
+    events = [make_event("a", at(9), at(16, 30), title="Workshop")]
+    result = decide(
+        make_snapshot([make_task("w", status="Today", last_edited=YESTERDAY)], events)
+    )
+    assert result.no_focus is False
+    assert result.must_do_ids == []
+    assert [(i.task_id, i.reason) for i in result.also_relevant] == [
+        ("w", "no focus time")
+    ]

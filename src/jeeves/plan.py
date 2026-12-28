@@ -9,6 +9,7 @@ from jeeves.deferrals import (
     yesterday_completed,
 )
 from jeeves.dm import render_dm
+from jeeves.droppable import droppable_meetings
 from jeeves.hygiene import duplicate_changes, inference_changes, soft_roll_changes
 from jeeves.model import (
     PARKED_STATUS,
@@ -21,10 +22,16 @@ from jeeves.model import (
     apply_changes,
 )
 from jeeves.queue import decision_queue, frozen_ids
-from jeeves.relevant import also_relevant, birthday_ids, errand_ids
+from jeeves.relevant import (
+    also_relevant,
+    birthday_ids,
+    birthday_message_ids,
+    errand_ids,
+)
 from jeeves.review import backlog_review, is_first_planned_day_of_week
 from jeeves.selection import select
 from jeeves.today import today_changes
+from jeeves.triage import new_task_triage
 from jeeves.workday import (
     focus_minutes,
     free_intervals,
@@ -71,6 +78,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
         changes.extend(step)
         tasks = apply_changes(tasks, step)
 
+    new_tasks, new_tasks_more = new_task_triage(tasks, snapshot.inferences, today)
     run(inference_changes(tasks, snapshot.inferences))
     duplicates, uncertain = duplicate_changes(tasks, snapshot.inferences)
     run(duplicates)
@@ -84,8 +92,11 @@ def decide(snapshot: Snapshot) -> PlanResult:
     horizon_end = working_days_ahead(today, prefs.week_ahead_working_days, events)[-1]
     intervals = free_intervals(snapshot.now, events, prefs)
     focus = focus_minutes(intervals)
+    no_focus = focus < prefs.min_block_minutes
     selection = select(tasks, today, horizon_end, focus, prefs, frozen | declined, kept)
-    run(today_changes(tasks, selection.must_do_ids + selection.quick_win_ids, today))
+    message_ids = birthday_message_ids(tasks, today)
+    planned = selection.must_do_ids + selection.quick_win_ids + message_ids
+    run(today_changes(tasks, planned, today))
 
     shown, more = also_relevant(
         tasks,
@@ -94,6 +105,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
         horizon_end,
         frozen,
         declined,
+        set(selection.capacity_skipped_ids),
     )
     by_id = {task.id: task for task in tasks}
     must_dos = [by_id[task_id] for task_id in selection.must_do_ids]
@@ -109,7 +121,13 @@ def decide(snapshot: Snapshot) -> PlanResult:
             else []
         ),
         birthday_ids=birthday_ids(tasks, today),
+        birthday_message_ids=message_ids,
         errand_ids=errand_ids(tasks),
+        new_tasks=new_tasks,
+        new_tasks_more=new_tasks_more,
+        no_focus=no_focus,
+        no_focus_due_today_ids=selection.no_focus_due_today_ids,
+        droppable_meetings=(droppable_meetings(events, today) if no_focus else []),
         also_relevant=shown,
         also_relevant_more=more,
         changes=changes,
@@ -132,6 +150,8 @@ def decide(snapshot: Snapshot) -> PlanResult:
             len(queue),
             selection.over_capacity_minutes,
             len(birthday_ids(tasks, today)),
+            no_focus,
+            len(message_ids),
         ),
         **_metrics(tasks, today, prefs),
     )

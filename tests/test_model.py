@@ -73,3 +73,10 @@ def test_event_times_are_normalised_to_berlin():
     event = make_event(start=datetime(2026, 10, 6, 22, 0, tzinfo=UTC))
     assert event.start.date() == TODAY
     assert str(event.start.tzinfo) == "Europe/Berlin"
+
+
+def test_birthday_message_is_a_message_task_not_a_gift():
+    assert make_task(title="Message Ann — happy birthday").is_birthday_message
+    assert make_task(title="Message 🎁 Ann — happy birthday").is_birthday_message
+    assert not make_task(title="Buy gift for 🎁 Ann").is_birthday_message
+    assert not make_task(title="Message the team").is_birthday_message

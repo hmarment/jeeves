@@ -75,6 +75,10 @@ class Task(Frozen):
         return any(word in title for word in BIRTHDAY_WORDS)
 
     @property
+    def is_birthday_message(self) -> bool:
+        return self.is_birthday and self.title.lower().startswith("message")
+
+    @property
     def needs_inference(self) -> bool:
         return self.area is None or self.size is None or self.deadline_type is None
 
@@ -88,6 +92,9 @@ class CalendarEvent(Frozen):
     pa_created: bool = False
     out_of_office: bool = False
     focus_time: bool = False
+    organizer_self: bool = True
+    my_response: str | None = None
+    optional: bool = False
 
     @field_validator("start", "end")
     @classmethod
@@ -185,6 +192,21 @@ class BlockDelete(Frozen):
     reason: str
 
 
+class DroppableMeeting(Frozen):
+    title: str
+    start: datetime
+    end: datetime
+    reason: Literal["overlaps another meeting", "optional or unanswered"]
+
+
+class TriageItem(Frozen):
+    task_id: str
+    area: Area | None = None
+    size: Size | None = None
+    deadline_type: DeadlineType | None = None
+    confidential: bool | None = None
+
+
 class AlsoRelevant(Frozen):
     task_id: str
     reason: str
@@ -199,7 +221,13 @@ class PlanResult(Frozen):
     queue_ids: list[str] = []
     review_ids: list[str] = []
     birthday_ids: list[str] = []
+    birthday_message_ids: list[str] = []
     errand_ids: list[str] = []
+    new_tasks: list[TriageItem] = []
+    new_tasks_more: int = 0
+    no_focus: bool = False
+    no_focus_due_today_ids: list[str] = []
+    droppable_meetings: list[DroppableMeeting] = []
     also_relevant: list[AlsoRelevant] = []
     also_relevant_more: int = 0
     changes: list[FieldChange] = []

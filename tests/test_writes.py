@@ -4,8 +4,10 @@ from jeeves.model import (
     AlsoRelevant,
     BlockCreate,
     DailyPlanState,
+    DroppableMeeting,
     FieldChange,
     PlanResult,
+    TriageItem,
 )
 from jeeves.writes import build_writes, task_writes
 from tests.factories import TODAY, YESTERDAY, at, make_snapshot, make_task
@@ -300,3 +302,110 @@ def test_inferred_confidential_flags_are_never_collapsed():
     lines = _body(make_snapshot(tasks), changes)
     assert any(line.startswith("- 🔒 confidential task:") for line in lines)
     assert "- 29 tasks filled in" in "\n".join(lines)
+
+
+def test_no_focus_day_body_lists_due_today_tasks_and_droppable_meetings():
+    snapshot = make_snapshot(
+        [
+            make_task("t1", title="Ship it"),
+            make_task("t2", title="Hire CRO", confidential=True),
+        ]
+    )
+    res = result(
+        must_do_ids=[],
+        quick_win_ids=[],
+        changes=[],
+        blocks_create=[],
+        no_focus=True,
+        no_focus_due_today_ids=["t1", "t2"],
+        droppable_meetings=[
+            DroppableMeeting(
+                title="Standup",
+                start=at(10),
+                end=at(11),
+                reason="overlaps another meeting",
+            )
+        ],
+    )
+    body = build_writes(snapshot, res, {"pages": []}, "db", "propose-only")[
+        "plan_writes"
+    ][0]["body_lines"]
+    assert "## Due today, no focus time" in body
+    assert "- Ship it" in body
+    assert "- 🔒 confidential task" in body
+    assert "## No focus time today" in body
+    assert "- 10:00–11:00 Standup (overlaps another meeting)" in body
+
+
+def test_normal_day_body_has_no_no_focus_sections():
+    snapshot = make_snapshot([make_task("t1", title="A"), make_task("t2", title="B")])
+    out = build_writes(snapshot, result(), {"pages": []}, "db", "propose-only")
+    body = out["plan_writes"][0]["body_lines"]
+    assert "## No focus time today" not in body
+    assert "## Due today, no focus time" not in body
+
+
+def test_birthday_messages_get_a_relation_and_a_body_section():
+    snapshot = make_snapshot(
+        [
+            make_task("t1", title="A"),
+            make_task("t2", title="B"),
+            make_task("m", title="Message Ann — happy birthday", due=date(2026, 10, 5)),
+        ]
+    )
+    res = result(birthday_message_ids=["m"])
+    out = build_writes(snapshot, res, {"pages": []}, "db", "propose-only")
+    create = out["plan_writes"][0]
+    assert create["properties"]["Birthday messages"] == {"relation": [{"id": "m"}]}
+    lines = create["body_lines"]
+    assert lines[lines.index("## Birthday messages") + 1] == (
+        "- Message Ann — happy birthday: 2 days late (due 05 Oct)"
+    )
+
+
+def test_new_tasks_section_lists_inferred_fields_and_the_page_id():
+    snapshot = make_snapshot(
+        [
+            make_task("t1", title="A"),
+            make_task("t2", title="B"),
+            make_task("n", title="Fresh task"),
+            make_task("c", title="Hire a CRO"),
+        ]
+    )
+    res = result(
+        new_tasks=[
+            TriageItem(task_id="n", size="S", area="Work"),
+            TriageItem(task_id="c", deadline_type="Hard", confidential=True),
+        ],
+        new_tasks_more=2,
+    )
+    out = build_writes(snapshot, res, {"pages": []}, "db", "propose-only")
+    lines = out["plan_writes"][0]["body_lines"]
+    start = lines.index("## New tasks")
+    assert lines[start + 1 : start + 4] == [
+        "- Fresh task: Size S; Area Work [n]",
+        "- 🔒 confidential task: Deadline Hard; Confidential yes [c]",
+        "- … and 2 more",
+    ]
+
+
+def test_no_new_tasks_means_no_section():
+    snapshot = make_snapshot([make_task("t1", title="A"), make_task("t2", title="B")])
+    out = build_writes(snapshot, result(), {"pages": []}, "db", "propose-only")
+    assert "## New tasks" not in out["plan_writes"][0]["body_lines"]
+
+
+def test_inferred_confidential_title_is_hidden_in_the_no_focus_section():
+    snapshot = make_snapshot([make_task("t1", title="Hire CRO")])
+    res = result(
+        must_do_ids=[],
+        quick_win_ids=[],
+        changes=[change("t1", "confidential", False, True, "inferred")],
+        blocks_create=[],
+        no_focus=True,
+        no_focus_due_today_ids=["t1"],
+    )
+    body = build_writes(snapshot, res, {"pages": []}, "db", "propose-only")[
+        "plan_writes"
+    ][0]["body_lines"]
+    assert "Hire CRO" not in "\n".join(body)

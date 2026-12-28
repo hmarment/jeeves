@@ -2,7 +2,7 @@ from collections import Counter
 from datetime import date
 from typing import Any
 
-from jeeves.model import FieldChange, PlanResult, Snapshot, Task
+from jeeves.model import FieldChange, PlanResult, Snapshot, Task, TriageItem
 from jeeves.snapshot import unwrap_pages
 
 NOTION_NAMES = {
@@ -43,6 +43,7 @@ PROPERTY_TYPES = {
     "Quick wins": "relation",
     "Decision queue": "relation",
     "Backlog review": "relation",
+    "Birthday messages": "relation",
     "Date": "title",
     "Run note": "rich_text",
 }
@@ -143,15 +144,67 @@ def _when(due: date, today: date) -> str:
     return f"{-days} day{'s' if days != -1 else ''} late (due {due:%d %b})"
 
 
-def _birthday_lines(
+def _dated_lines(
+    heading: str, ids: list[str], snapshot: Snapshot, tasks: dict[str, Task]
+) -> list[str]:
+    if not ids:
+        return []
+    return [heading] + [
+        f"- {_log_title(tasks[i], i, [])}: {_when(tasks[i].due, snapshot.today)}"
+        for i in ids
+    ]
+
+
+def _no_focus_lines(
     snapshot: Snapshot, result: PlanResult, tasks: dict[str, Task]
 ) -> list[str]:
-    if not result.birthday_ids:
-        return []
-    return ["## Birthdays"] + [
-        f"- {_log_title(tasks[i], i, [])}: {_when(tasks[i].due, snapshot.today)}"
-        for i in result.birthday_ids
+    lines = []
+    if result.no_focus_due_today_ids:
+        lines.append("## Due today, no focus time")
+        lines += [
+            f"- {_log_title(tasks[i], i, [])}" for i in result.no_focus_due_today_ids
+        ]
+    if result.no_focus:
+        lines.append("## No focus time today")
+        lines += [
+            f"- {m.start:%H:%M}–{m.end:%H:%M} {m.title} ({m.reason})"
+            for m in result.droppable_meetings
+        ] or ["- No meetings to drop"]
+    return lines
+
+
+def _triage_text(item: TriageItem) -> str:
+    parts = [
+        f"{label} {value}"
+        for label, value in (
+            ("Size", item.size),
+            ("Area", item.area),
+            ("Deadline", item.deadline_type),
+        )
+        if value is not None
     ]
+    if item.confidential:
+        parts.append("Confidential yes")
+    return "; ".join(parts)
+
+
+def _confidential_flag(task_id: str) -> FieldChange:
+    return FieldChange(
+        task_id=task_id, field="confidential", old=False, new=True, reason="inferred"
+    )
+
+
+def _new_task_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
+    if not result.new_tasks:
+        return []
+    lines = ["## New tasks"]
+    for item in result.new_tasks:
+        flagged = [_confidential_flag(item.task_id)] if item.confidential else []
+        title = _log_title(tasks.get(item.task_id), item.task_id, flagged)
+        lines.append(f"- {title}: {_triage_text(item)} [{item.task_id}]")
+    if result.new_tasks_more:
+        lines.append(f"- … and {result.new_tasks_more} more")
+    return lines
 
 
 def _relevant_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
@@ -175,7 +228,15 @@ def _errand_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
 
 
 def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
-    tasks = {task.id: task for task in snapshot.tasks}
+    inferred_confidential = {
+        i.task_id for i in result.changes if i.field == "confidential" and i.new is True
+    }
+    tasks = {
+        task.id: task.model_copy(update={"confidential": True})
+        if task.id in inferred_confidential
+        else task
+        for task in snapshot.tasks
+    }
     heading = (
         "## Change log"
         if mode == "auto"
@@ -195,7 +256,14 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
         lines.append(_fill_summary(fills))
     if not result.changes:
         lines.append("- No task changes")
-    lines.extend(_birthday_lines(snapshot, result, tasks))
+    lines.extend(
+        _dated_lines(
+            "## Birthday messages", result.birthday_message_ids, snapshot, tasks
+        )
+    )
+    lines.extend(_dated_lines("## Birthdays", result.birthday_ids, snapshot, tasks))
+    lines.extend(_new_task_lines(result, tasks))
+    lines.extend(_no_focus_lines(snapshot, result, tasks))
     lines.extend(_relevant_lines(result, tasks))
     lines.extend(_errand_lines(result, tasks))
     lines.append("## Calendar")
@@ -253,6 +321,7 @@ def build_writes(
             "Quick wins": result.quick_win_ids,
             "Decision queue": result.queue_ids,
             "Backlog review": result.review_ids,
+            "Birthday messages": result.birthday_message_ids,
             **counts,
             "Run status": "OK" if mode == "auto" else "Proposed",
         }

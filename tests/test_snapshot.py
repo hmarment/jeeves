@@ -315,3 +315,39 @@ def test_task_reads_tags_and_tolerates_none():
     ]
     assert task_from_page(notion_task(Tags=None)).tags == []
     assert task_from_page(notion_task()).tags == []
+
+
+def test_google_event_maps_organizer_and_own_response():
+    raw = {
+        "id": "e2",
+        "summary": "Their meeting",
+        "start": {"dateTime": "2026-10-07T09:00:00+02:00"},
+        "end": {"dateTime": "2026-10-07T10:00:00+02:00"},
+        "organizer": {"email": "x@example.com"},
+        "attendees": [
+            {
+                "email": "me@example.com",
+                "self": True,
+                "responseStatus": "needsAction",
+                "optionalAttendee": True,
+            },
+            {"email": "y@example.com", "responseStatus": "accepted"},
+        ],
+    }
+    event = event_from_google(raw, Preferences())
+    assert event.organizer_self is False
+    assert event.my_response == "needsAction"
+    assert event.optional is True
+
+
+def test_google_event_without_organizer_or_attendees_uses_defaults():
+    raw = {
+        "id": "e3",
+        "summary": "Solo",
+        "start": {"dateTime": "2026-10-07T09:00:00+02:00"},
+        "end": {"dateTime": "2026-10-07T10:00:00+02:00"},
+    }
+    event = event_from_google(raw, Preferences())
+    assert event.organizer_self is True
+    assert event.my_response is None
+    assert event.optional is False
