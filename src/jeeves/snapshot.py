@@ -123,6 +123,10 @@ def _organised_by_someone_else(raw: dict) -> bool:
     return bool(raw.get("organizer")) and not raw["organizer"].get("self")
 
 
+def _own_attendee(raw: dict) -> dict:
+    return next((a for a in raw.get("attendees") or [] if a.get("self")), {})
+
+
 def _event_type(raw: dict) -> str:
     return (raw.get("eventType") or "").replace("_", "").lower()
 
@@ -155,6 +159,9 @@ def event_from_google(raw: dict, prefs: Preferences) -> CalendarEvent | None:
         pa_created=pa_created,
         out_of_office=out_of_office,
         focus_time=focus_time,
+        organizer_self=not _organised_by_someone_else(raw),
+        my_response=_own_attendee(raw).get("responseStatus"),
+        optional=bool(_own_attendee(raw).get("optionalAttendee")),
     )
 
 

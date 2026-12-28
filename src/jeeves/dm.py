@@ -10,10 +10,13 @@ def render_dm(
     queue_size: int,
     over_capacity: int,
     birthdays: int = 0,
+    no_focus: bool = False,
 ) -> str:
     lines = [
         f"☀️ Plan for {day:%a %d %b} is ready: {focus // 60}h{focus % 60:02d} focus time."
     ]
+    if no_focus:
+        lines.append("No focus time today.")
     if first is not None:
         title = "(confidential)" if first.confidential else first.title
         lines.append(f"First must-do: {title}")

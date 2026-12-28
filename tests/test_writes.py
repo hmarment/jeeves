@@ -4,6 +4,7 @@ from jeeves.model import (
     AlsoRelevant,
     BlockCreate,
     DailyPlanState,
+    DroppableMeeting,
     FieldChange,
     PlanResult,
 )
@@ -300,3 +301,44 @@ def test_inferred_confidential_flags_are_never_collapsed():
     lines = _body(make_snapshot(tasks), changes)
     assert any(line.startswith("- 🔒 confidential task:") for line in lines)
     assert "- 29 tasks filled in" in "\n".join(lines)
+
+
+def test_no_focus_day_body_lists_due_today_tasks_and_droppable_meetings():
+    snapshot = make_snapshot(
+        [
+            make_task("t1", title="Ship it"),
+            make_task("t2", title="Hire CRO", confidential=True),
+        ]
+    )
+    res = result(
+        must_do_ids=[],
+        quick_win_ids=[],
+        changes=[],
+        blocks_create=[],
+        no_focus=True,
+        no_focus_due_today_ids=["t1", "t2"],
+        droppable_meetings=[
+            DroppableMeeting(
+                title="Standup",
+                start=at(10),
+                end=at(11),
+                reason="overlaps another meeting",
+            )
+        ],
+    )
+    body = build_writes(snapshot, res, {"pages": []}, "db", "propose-only")[
+        "plan_writes"
+    ][0]["body_lines"]
+    assert "## Due today, no focus time" in body
+    assert "- Ship it" in body
+    assert "- 🔒 confidential task" in body
+    assert "## No focus time today" in body
+    assert "- 10:00–11:00 Standup (overlaps another meeting)" in body
+
+
+def test_normal_day_body_has_no_no_focus_sections():
+    snapshot = make_snapshot([make_task("t1", title="A"), make_task("t2", title="B")])
+    out = build_writes(snapshot, result(), {"pages": []}, "db", "propose-only")
+    body = out["plan_writes"][0]["body_lines"]
+    assert "## No focus time today" not in body
+    assert "## Due today, no focus time" not in body

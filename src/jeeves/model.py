@@ -88,6 +88,9 @@ class CalendarEvent(Frozen):
     pa_created: bool = False
     out_of_office: bool = False
     focus_time: bool = False
+    organizer_self: bool = True
+    my_response: str | None = None
+    optional: bool = False
 
     @field_validator("start", "end")
     @classmethod
@@ -185,6 +188,13 @@ class BlockDelete(Frozen):
     reason: str
 
 
+class DroppableMeeting(Frozen):
+    title: str
+    start: datetime
+    end: datetime
+    reason: Literal["overlaps another meeting", "optional or unanswered"]
+
+
 class AlsoRelevant(Frozen):
     task_id: str
     reason: str
@@ -200,6 +210,9 @@ class PlanResult(Frozen):
     review_ids: list[str] = []
     birthday_ids: list[str] = []
     errand_ids: list[str] = []
+    no_focus: bool = False
+    no_focus_due_today_ids: list[str] = []
+    droppable_meetings: list[DroppableMeeting] = []
     also_relevant: list[AlsoRelevant] = []
     also_relevant_more: int = 0
     changes: list[FieldChange] = []

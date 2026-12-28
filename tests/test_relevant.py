@@ -87,3 +87,11 @@ def test_errands_are_open_tagged_tasks_oldest_due_first_and_capped():
     assert ids[0] == "late"
     assert "plain" not in ids and "done" not in ids
     assert len(ids) == LIMIT
+
+
+def test_capacity_skipped_tasks_say_so():
+    task = make_task("h", due=date(2026, 10, 1), deadline_type="Hard")
+    shown, _ = also_relevant(
+        [task], set(), TODAY, HORIZON, set(), set(), capacity_skipped={"h"}
+    )
+    assert shown[0].reason == "Hard, overdue since 01 Oct; no focus time"

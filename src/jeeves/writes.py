@@ -154,6 +154,24 @@ def _birthday_lines(
     ]
 
 
+def _no_focus_lines(
+    snapshot: Snapshot, result: PlanResult, tasks: dict[str, Task]
+) -> list[str]:
+    lines = []
+    if result.no_focus_due_today_ids:
+        lines.append("## Due today, no focus time")
+        lines += [
+            f"- {_log_title(tasks[i], i, [])}" for i in result.no_focus_due_today_ids
+        ]
+    if result.no_focus:
+        lines.append("## No focus time today")
+        lines += [
+            f"- {m.start:%H:%M}–{m.end:%H:%M} {m.title} ({m.reason})"
+            for m in result.droppable_meetings
+        ] or ["- No meetings to drop"]
+    return lines
+
+
 def _relevant_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     if not result.also_relevant:
         return []
@@ -196,6 +214,7 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
     if not result.changes:
         lines.append("- No task changes")
     lines.extend(_birthday_lines(snapshot, result, tasks))
+    lines.extend(_no_focus_lines(snapshot, result, tasks))
     lines.extend(_relevant_lines(result, tasks))
     lines.extend(_errand_lines(result, tasks))
     lines.append("## Calendar")

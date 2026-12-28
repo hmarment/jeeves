@@ -13,7 +13,7 @@ Work in the cloned `jeeves` repo. All files go in `/tmp/jeeves/` (never commit t
    24:00, Europe/Berlin → write the raw event objects as a JSON list to
    `/tmp/jeeves/events.json`. Each needs `id`, `summary`, `start`, `end` (as Google returns
    them: `{"dateTime": …}` or `{"date": …}`), and when present `description`, `eventType`,
-   `transparency`, `attendees` (with `self` and `responseStatus`). `jeeves snapshot` drops
+   `transparency`, `organizer` (with `self`), `attendees` (with `self`, `responseStatus` and `optionalAttendee`). `jeeves snapshot` drops
    declined and free events and detects `[jeeves]` blocks and out-of-office itself.
 5. Inferences → `/tmp/jeeves/inferences.json` (rules below). Always write the file — `{}`
    when there is nothing to infer.

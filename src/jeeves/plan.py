@@ -9,6 +9,7 @@ from jeeves.deferrals import (
     yesterday_completed,
 )
 from jeeves.dm import render_dm
+from jeeves.droppable import droppable_meetings
 from jeeves.hygiene import duplicate_changes, inference_changes, soft_roll_changes
 from jeeves.model import (
     PARKED_STATUS,
@@ -84,6 +85,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
     horizon_end = working_days_ahead(today, prefs.week_ahead_working_days, events)[-1]
     intervals = free_intervals(snapshot.now, events, prefs)
     focus = focus_minutes(intervals)
+    no_focus = focus < prefs.min_block_minutes
     selection = select(tasks, today, horizon_end, focus, prefs, frozen | declined, kept)
     run(today_changes(tasks, selection.must_do_ids + selection.quick_win_ids, today))
 
@@ -94,6 +96,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
         horizon_end,
         frozen,
         declined,
+        set(selection.capacity_skipped_ids),
     )
     by_id = {task.id: task for task in tasks}
     must_dos = [by_id[task_id] for task_id in selection.must_do_ids]
@@ -110,6 +113,9 @@ def decide(snapshot: Snapshot) -> PlanResult:
         ),
         birthday_ids=birthday_ids(tasks, today),
         errand_ids=errand_ids(tasks),
+        no_focus=no_focus,
+        no_focus_due_today_ids=selection.no_focus_due_today_ids,
+        droppable_meetings=(droppable_meetings(events, today) if no_focus else []),
         also_relevant=shown,
         also_relevant_more=more,
         changes=changes,
@@ -132,6 +138,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
             len(queue),
             selection.over_capacity_minutes,
             len(birthday_ids(tasks, today)),
+            no_focus,
         ),
         **_metrics(tasks, today, prefs),
     )

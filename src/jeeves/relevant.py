@@ -61,6 +61,7 @@ def also_relevant(
     horizon_end: date,
     frozen: set[str],
     declined: set[str],
+    capacity_skipped: set[str] = frozenset(),
 ) -> tuple[list[AlsoRelevant], int]:
     found = []
     for task in tasks:
@@ -76,6 +77,8 @@ def also_relevant(
             continue
         if task.size == "L":
             reason += "; L, needs splitting"
+        if task.id in capacity_skipped:
+            reason += "; no focus time"
         found.append((task, reason))
     found.sort(key=lambda item: _rank_key(item[0], today, horizon_end))
     shown = [AlsoRelevant(task_id=t.id, reason=r) for t, r in found[:LIMIT]]

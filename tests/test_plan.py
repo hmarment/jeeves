@@ -162,3 +162,29 @@ def test_declined_task_with_hard_date_today_is_still_planned():
     )
     result = decide(make_snapshot([task], yesterday_plan=plan))
     assert result.must_do_ids == ["h"]
+
+
+def test_zero_focus_day_lists_due_today_tasks_and_droppable_meetings():
+    events = [
+        make_event("a", at(9), at(13), title="Morning block"),
+        make_event("b", at(12), at(17, 30), title="Afternoon block"),
+    ]
+    tasks = [make_task("hard", due=TODAY, deadline_type="Hard"), make_task("plain")]
+    result = decide(make_snapshot(tasks, events))
+    assert result.status == "planned"
+    assert result.no_focus is True
+    assert result.must_do_ids == []
+    assert result.no_focus_due_today_ids == ["hard"]
+    assert [m.title for m in result.droppable_meetings] == [
+        "Morning block",
+        "Afternoon block",
+    ]
+    assert result.blocks_create == []
+    assert "No focus time today." in result.dm_text
+
+
+def test_normal_day_has_no_no_focus_output():
+    result = decide(make_snapshot([make_task("w")]))
+    assert result.no_focus is False
+    assert result.droppable_meetings == []
+    assert result.no_focus_due_today_ids == []
