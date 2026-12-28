@@ -12,18 +12,29 @@ LIMIT = 5
 BIRTHDAY_LOOKAHEAD_DAYS = 2
 
 
-def birthday_ids(tasks: list[Task], today: date) -> list[str]:
+def _due_by_horizon(tasks: list[Task], today: date) -> list[Task]:
     horizon = today + timedelta(days=BIRTHDAY_LOOKAHEAD_DAYS)
-    due = [
+    due = [task for task in tasks if task.due is not None and task.due <= horizon]
+    due.sort(key=lambda task: (task.due, task.created, task.id))
+    return due
+
+
+def birthday_ids(tasks: list[Task], today: date) -> list[str]:
+    gifts = [
         task
         for task in tasks
-        if task.is_open
-        and task.is_birthday
-        and task.due is not None
-        and task.due <= horizon
+        if task.is_open and task.is_birthday and not task.is_birthday_message
     ]
-    due.sort(key=lambda task: (task.due, task.created, task.id))
-    return [task.id for task in due]
+    return [task.id for task in _due_by_horizon(gifts, today)]
+
+
+def birthday_message_ids(tasks: list[Task], today: date) -> list[str]:
+    messages = [
+        task
+        for task in tasks
+        if task.status in SELECTABLE_STATUSES and task.is_birthday_message
+    ]
+    return [task.id for task in _due_by_horizon(messages, today)]
 
 
 def errand_ids(tasks: list[Task]) -> list[str]:

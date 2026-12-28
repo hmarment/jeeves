@@ -342,3 +342,21 @@ def test_normal_day_body_has_no_no_focus_sections():
     body = out["plan_writes"][0]["body_lines"]
     assert "## No focus time today" not in body
     assert "## Due today, no focus time" not in body
+
+
+def test_birthday_messages_get_a_relation_and_a_body_section():
+    snapshot = make_snapshot(
+        [
+            make_task("t1", title="A"),
+            make_task("t2", title="B"),
+            make_task("m", title="Message Ann — happy birthday", due=date(2026, 10, 5)),
+        ]
+    )
+    res = result(birthday_message_ids=["m"])
+    out = build_writes(snapshot, res, {"pages": []}, "db", "propose-only")
+    create = out["plan_writes"][0]
+    assert create["properties"]["Birthday messages"] == {"relation": [{"id": "m"}]}
+    lines = create["body_lines"]
+    assert lines[lines.index("## Birthday messages") + 1] == (
+        "- Message Ann — happy birthday: 2 days late (due 05 Oct)"
+    )

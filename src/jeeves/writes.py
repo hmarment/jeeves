@@ -43,6 +43,7 @@ PROPERTY_TYPES = {
     "Quick wins": "relation",
     "Decision queue": "relation",
     "Backlog review": "relation",
+    "Birthday messages": "relation",
     "Date": "title",
     "Run note": "rich_text",
 }
@@ -143,14 +144,14 @@ def _when(due: date, today: date) -> str:
     return f"{-days} day{'s' if days != -1 else ''} late (due {due:%d %b})"
 
 
-def _birthday_lines(
-    snapshot: Snapshot, result: PlanResult, tasks: dict[str, Task]
+def _dated_lines(
+    heading: str, ids: list[str], snapshot: Snapshot, tasks: dict[str, Task]
 ) -> list[str]:
-    if not result.birthday_ids:
+    if not ids:
         return []
-    return ["## Birthdays"] + [
+    return [heading] + [
         f"- {_log_title(tasks[i], i, [])}: {_when(tasks[i].due, snapshot.today)}"
-        for i in result.birthday_ids
+        for i in ids
     ]
 
 
@@ -213,7 +214,12 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
         lines.append(_fill_summary(fills))
     if not result.changes:
         lines.append("- No task changes")
-    lines.extend(_birthday_lines(snapshot, result, tasks))
+    lines.extend(
+        _dated_lines(
+            "## Birthday messages", result.birthday_message_ids, snapshot, tasks
+        )
+    )
+    lines.extend(_dated_lines("## Birthdays", result.birthday_ids, snapshot, tasks))
     lines.extend(_no_focus_lines(snapshot, result, tasks))
     lines.extend(_relevant_lines(result, tasks))
     lines.extend(_errand_lines(result, tasks))
@@ -272,6 +278,7 @@ def build_writes(
             "Quick wins": result.quick_win_ids,
             "Decision queue": result.queue_ids,
             "Backlog review": result.review_ids,
+            "Birthday messages": result.birthday_message_ids,
             **counts,
             "Run status": "OK" if mode == "auto" else "Proposed",
         }

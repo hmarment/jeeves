@@ -75,6 +75,10 @@ class Task(Frozen):
         return any(word in title for word in BIRTHDAY_WORDS)
 
     @property
+    def is_birthday_message(self) -> bool:
+        return self.is_birthday and self.title.lower().startswith("message")
+
+    @property
     def needs_inference(self) -> bool:
         return self.area is None or self.size is None or self.deadline_type is None
 
@@ -209,6 +213,7 @@ class PlanResult(Frozen):
     queue_ids: list[str] = []
     review_ids: list[str] = []
     birthday_ids: list[str] = []
+    birthday_message_ids: list[str] = []
     errand_ids: list[str] = []
     no_focus: bool = False
     no_focus_due_today_ids: list[str] = []

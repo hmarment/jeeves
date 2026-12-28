@@ -188,3 +188,33 @@ def test_normal_day_has_no_no_focus_output():
     assert result.no_focus is False
     assert result.droppable_meetings == []
     assert result.no_focus_due_today_ids == []
+
+
+def test_birthday_messages_do_not_use_slots():
+    tasks = [make_task(f"w{i}") for i in range(5)] + [
+        make_task("m1", title="Message Cam — happy birthday", due=TODAY),
+        make_task("m2", title="Message Di — happy birthday", due=date(2026, 9, 17)),
+    ]
+    result = decide(make_snapshot(tasks))
+    assert result.must_do_ids == ["w0", "w1", "w2"]
+    assert result.birthday_message_ids == ["m2", "m1"]
+    planned = {
+        c.task_id for c in result.changes if c.field == "status" and c.new == "Today"
+    }
+    assert {"m1", "m2"} <= planned
+    assert "m1" not in result.must_do_ids + result.quick_win_ids
+    assert "2 birthday messages to send." in result.dm_text
+
+
+def test_unsent_message_planned_yesterday_is_replanned_without_a_deferral():
+    message = make_task(
+        "m",
+        title="Message Cam — happy birthday",
+        due=YESTERDAY,
+        status="Today",
+        planned_by_pa=YESTERDAY,
+    )
+    result = decide(make_snapshot([message]))
+    assert result.birthday_message_ids == ["m"]
+    assert not [c for c in result.changes if c.field == "deferrals"]
+    assert any(c.field == "planned_by_pa" and c.new == TODAY for c in result.changes)

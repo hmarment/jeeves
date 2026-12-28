@@ -22,7 +22,12 @@ from jeeves.model import (
     apply_changes,
 )
 from jeeves.queue import decision_queue, frozen_ids
-from jeeves.relevant import also_relevant, birthday_ids, errand_ids
+from jeeves.relevant import (
+    also_relevant,
+    birthday_ids,
+    birthday_message_ids,
+    errand_ids,
+)
 from jeeves.review import backlog_review, is_first_planned_day_of_week
 from jeeves.selection import select
 from jeeves.today import today_changes
@@ -87,7 +92,9 @@ def decide(snapshot: Snapshot) -> PlanResult:
     focus = focus_minutes(intervals)
     no_focus = focus < prefs.min_block_minutes
     selection = select(tasks, today, horizon_end, focus, prefs, frozen | declined, kept)
-    run(today_changes(tasks, selection.must_do_ids + selection.quick_win_ids, today))
+    message_ids = birthday_message_ids(tasks, today)
+    planned = selection.must_do_ids + selection.quick_win_ids + message_ids
+    run(today_changes(tasks, planned, today))
 
     shown, more = also_relevant(
         tasks,
@@ -112,6 +119,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
             else []
         ),
         birthday_ids=birthday_ids(tasks, today),
+        birthday_message_ids=message_ids,
         errand_ids=errand_ids(tasks),
         no_focus=no_focus,
         no_focus_due_today_ids=selection.no_focus_due_today_ids,
@@ -139,6 +147,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
             selection.over_capacity_minutes,
             len(birthday_ids(tasks, today)),
             no_focus,
+            len(message_ids),
         ),
         **_metrics(tasks, today, prefs),
     )
