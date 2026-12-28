@@ -218,3 +218,11 @@ def test_unsent_message_planned_yesterday_is_replanned_without_a_deferral():
     assert result.birthday_message_ids == ["m"]
     assert not [c for c in result.changes if c.field == "deferrals"]
     assert any(c.field == "planned_by_pa" and c.new == TODAY for c in result.changes)
+
+
+def test_new_tasks_are_listed_with_their_inferences_before_they_are_applied():
+    task = make_task("n", created=YESTERDAY, size=None)
+    snapshot = make_snapshot([task], inferences={"n": Inference(size="S")})
+    result = decide(snapshot)
+    assert [(i.task_id, i.size) for i in result.new_tasks] == [("n", "S")]
+    assert result.new_tasks_more == 0

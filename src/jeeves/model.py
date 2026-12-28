@@ -199,6 +199,14 @@ class DroppableMeeting(Frozen):
     reason: Literal["overlaps another meeting", "optional or unanswered"]
 
 
+class TriageItem(Frozen):
+    task_id: str
+    area: Area | None = None
+    size: Size | None = None
+    deadline_type: DeadlineType | None = None
+    confidential: bool | None = None
+
+
 class AlsoRelevant(Frozen):
     task_id: str
     reason: str
@@ -215,6 +223,8 @@ class PlanResult(Frozen):
     birthday_ids: list[str] = []
     birthday_message_ids: list[str] = []
     errand_ids: list[str] = []
+    new_tasks: list[TriageItem] = []
+    new_tasks_more: int = 0
     no_focus: bool = False
     no_focus_due_today_ids: list[str] = []
     droppable_meetings: list[DroppableMeeting] = []

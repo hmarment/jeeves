@@ -7,6 +7,7 @@ from jeeves.model import (
     DroppableMeeting,
     FieldChange,
     PlanResult,
+    TriageItem,
 )
 from jeeves.writes import build_writes, task_writes
 from tests.factories import TODAY, YESTERDAY, at, make_snapshot, make_task
@@ -360,3 +361,35 @@ def test_birthday_messages_get_a_relation_and_a_body_section():
     assert lines[lines.index("## Birthday messages") + 1] == (
         "- Message Ann — happy birthday: 2 days late (due 05 Oct)"
     )
+
+
+def test_new_tasks_section_lists_inferred_fields_and_the_page_id():
+    snapshot = make_snapshot(
+        [
+            make_task("t1", title="A"),
+            make_task("t2", title="B"),
+            make_task("n", title="Fresh task"),
+            make_task("c", title="Hire a CRO"),
+        ]
+    )
+    res = result(
+        new_tasks=[
+            TriageItem(task_id="n", size="S", area="Work"),
+            TriageItem(task_id="c", deadline_type="Hard", confidential=True),
+        ],
+        new_tasks_more=2,
+    )
+    out = build_writes(snapshot, res, {"pages": []}, "db", "propose-only")
+    lines = out["plan_writes"][0]["body_lines"]
+    start = lines.index("## New tasks")
+    assert lines[start + 1 : start + 4] == [
+        "- Fresh task: Size S; Area Work [n]",
+        "- 🔒 confidential task: Deadline Hard; Confidential yes [c]",
+        "- … and 2 more",
+    ]
+
+
+def test_no_new_tasks_means_no_section():
+    snapshot = make_snapshot([make_task("t1", title="A"), make_task("t2", title="B")])
+    out = build_writes(snapshot, result(), {"pages": []}, "db", "propose-only")
+    assert "## New tasks" not in out["plan_writes"][0]["body_lines"]

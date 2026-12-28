@@ -2,7 +2,7 @@ from collections import Counter
 from datetime import date
 from typing import Any
 
-from jeeves.model import FieldChange, PlanResult, Snapshot, Task
+from jeeves.model import FieldChange, PlanResult, Snapshot, Task, TriageItem
 from jeeves.snapshot import unwrap_pages
 
 NOTION_NAMES = {
@@ -173,6 +173,40 @@ def _no_focus_lines(
     return lines
 
 
+def _triage_text(item: TriageItem) -> str:
+    parts = [
+        f"{label} {value}"
+        for label, value in (
+            ("Size", item.size),
+            ("Area", item.area),
+            ("Deadline", item.deadline_type),
+        )
+        if value is not None
+    ]
+    if item.confidential:
+        parts.append("Confidential yes")
+    return "; ".join(parts)
+
+
+def _confidential_flag(task_id: str) -> FieldChange:
+    return FieldChange(
+        task_id=task_id, field="confidential", old=False, new=True, reason="inferred"
+    )
+
+
+def _new_task_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
+    if not result.new_tasks:
+        return []
+    lines = ["## New tasks"]
+    for item in result.new_tasks:
+        flagged = [_confidential_flag(item.task_id)] if item.confidential else []
+        title = _log_title(tasks.get(item.task_id), item.task_id, flagged)
+        lines.append(f"- {title}: {_triage_text(item)} [{item.task_id}]")
+    if result.new_tasks_more:
+        lines.append(f"- … and {result.new_tasks_more} more")
+    return lines
+
+
 def _relevant_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     if not result.also_relevant:
         return []
@@ -220,6 +254,7 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
         )
     )
     lines.extend(_dated_lines("## Birthdays", result.birthday_ids, snapshot, tasks))
+    lines.extend(_new_task_lines(result, tasks))
     lines.extend(_no_focus_lines(snapshot, result, tasks))
     lines.extend(_relevant_lines(result, tasks))
     lines.extend(_errand_lines(result, tasks))
