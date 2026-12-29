@@ -1,6 +1,6 @@
-from datetime import date
+from datetime import date, time
 
-from jeeves.model import DailyPlanState, Inference
+from jeeves.model import DailyPlanState, Inference, Preferences
 from jeeves.plan import decide
 from tests.factories import TODAY, YESTERDAY, at, make_event, make_snapshot, make_task
 
@@ -238,3 +238,69 @@ def test_manual_today_task_that_does_not_fit_is_shown_not_dropped():
     assert [(i.task_id, i.reason) for i in result.also_relevant] == [
         ("w", "no focus time")
     ]
+
+
+def rock_task(task_id="r", **overrides):
+    return make_task(task_id, **{"rock_linked": True, "due": TODAY, **overrides})
+
+
+def hard_task(task_id, **overrides):
+    return make_task(
+        task_id, **{"due": TODAY, "deadline_type": "Hard", "size": "S", **overrides}
+    )
+
+
+def day(*tasks, work_end=time(13, 40), events=()):
+    prefs = Preferences(work_end=work_end)
+    return decide(make_snapshot(list(tasks), list(events), prefs=prefs))
+
+
+def test_big_shape_of_a_day_with_rock_work_and_hard_items():
+    result = day(
+        rock_task("g3", priority="High"),
+        rock_task("g4", priority="High", size="S", deadline_type=None),
+        hard_task("h1"),
+        hard_task("h2"),
+        hard_task("h3", size="M"),
+    )
+    assert result.big.task_id == "g3"
+    assert result.must_do_ids[0] == "g3"
+    assert {"h1", "h2", "h3"} <= set(result.must_do_ids)
+    assert result.blocks_create[0].title.startswith("🎯 Big:")
+
+
+def test_no_rock_candidate_means_no_big():
+    result = day(make_task("a", due=TODAY, deadline_type="Hard"))
+    assert result.big is None
+    assert result.must_do_ids == ["a"]
+
+
+def test_rock_l_task_becomes_big_and_leaves_the_queue():
+    result = day(rock_task("big", size="L", priority="High"))
+    assert result.big.task_id == "big"
+    assert "big" not in result.queue_ids
+    assert "big" not in {item.task_id for item in result.also_relevant}
+    assert result.must_do_ids == ["big"]
+
+
+def test_fragmented_day_caps_the_big_to_the_largest_gap():
+    meetings = [
+        make_event("m1", start=at(9, 50), end=at(10)),
+        make_event("m2", start=at(11), end=at(11, 10)),
+    ]
+    result = day(rock_task(), work_end=time(11, 30), events=meetings)
+    assert result.focus_minutes == 80
+    assert result.big.minutes == 40
+
+
+def test_no_focus_day_has_no_big_and_lists_the_task():
+    result = day(rock_task("r"), work_end=time(9, 20))
+    assert result.big is None
+    reasons = {item.task_id: item.reason for item in result.also_relevant}
+    assert "no focus time" in reasons["r"]
+
+
+def test_confidential_big_title_is_not_in_the_dm():
+    result = day(rock_task("r", title="Hire CRO plan", confidential=True))
+    assert "Hire CRO" not in result.dm_text
+    assert "Big today: (confidential)" in result.dm_text

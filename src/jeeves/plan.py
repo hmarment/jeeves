@@ -1,5 +1,6 @@
 from datetime import date
 
+from jeeves.big import pick_big
 from jeeves.booking import plan_blocks
 from jeeves.deferrals import (
     close_out_changes,
@@ -33,11 +34,19 @@ from jeeves.selection import select
 from jeeves.today import today_changes
 from jeeves.triage import new_task_triage
 from jeeves.workday import (
+    Interval,
     focus_minutes,
     free_intervals,
     is_working_day,
     working_days_ahead,
 )
+
+
+def longest_gap(intervals: list[Interval]) -> int:
+    return max(
+        (int((end - start).total_seconds() // 60) for start, end in intervals),
+        default=0,
+    )
 
 
 def _metrics(tasks: list[Task], today: date, prefs: Preferences) -> dict[str, int]:
@@ -93,7 +102,21 @@ def decide(snapshot: Snapshot) -> PlanResult:
     intervals = free_intervals(snapshot.now, events, prefs)
     focus = focus_minutes(intervals)
     no_focus = focus < prefs.min_block_minutes
-    selection = select(tasks, today, horizon_end, focus, prefs, frozen | declined, kept)
+    big, big_skipped = pick_big(
+        tasks,
+        today,
+        working_days_ahead(today, 3, events)[-1],
+        focus,
+        longest_gap(intervals),
+        prefs,
+        declined,
+    )
+    if big is not None:
+        frozen = frozen - {big.task_id}
+        queue = [task_id for task_id in queue if task_id != big.task_id]
+    selection = select(
+        tasks, today, horizon_end, focus, prefs, frozen | declined, kept, big
+    )
     message_ids = birthday_message_ids(tasks, today)
     planned = selection.must_do_ids + selection.quick_win_ids + message_ids
     run(today_changes(tasks, planned, today))
@@ -105,7 +128,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
         horizon_end,
         frozen,
         declined,
-        set(selection.capacity_skipped_ids),
+        set(selection.capacity_skipped_ids) | set(big_skipped),
     )
     by_id = {task.id: task for task in tasks}
     must_dos = [by_id[task_id] for task_id in selection.must_do_ids]
@@ -132,7 +155,12 @@ def decide(snapshot: Snapshot) -> PlanResult:
         also_relevant_more=more,
         changes=changes,
         blocks_create=plan_blocks(
-            must_dos, bool(selection.quick_win_ids), intervals, snapshot.now, prefs
+            must_dos,
+            bool(selection.quick_win_ids),
+            intervals,
+            snapshot.now,
+            prefs,
+            big,
         ),
         blocks_delete=[
             BlockDelete(event_id=event.id, reason="replanned")
@@ -142,6 +170,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
             and event.start >= snapshot.now
         ],
         over_capacity_minutes=selection.over_capacity_minutes,
+        big=big,
         yesterday_completed=completed,
         dm_text=render_dm(
             today,
@@ -152,6 +181,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
             len(birthday_ids(tasks, today)),
             no_focus,
             len(message_ids),
+            by_id[big.task_id] if big else None,
         ),
         **_metrics(tasks, today, prefs),
     )

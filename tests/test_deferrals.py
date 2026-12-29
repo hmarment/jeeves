@@ -1,4 +1,9 @@
-from jeeves.deferrals import close_out_changes, planned_ids, yesterday_completed
+from jeeves.deferrals import (
+    big_id,
+    close_out_changes,
+    planned_ids,
+    yesterday_completed,
+)
 from jeeves.model import DailyPlanState
 from tests.factories import TODAY, YESTERDAY, make_task
 
@@ -64,3 +69,26 @@ def test_yesterday_completed_counts_done_must_dos():
 def test_yesterday_completed_respects_shutdown_value():
     plan = DailyPlanState(day=YESTERDAY, must_dos_completed=2)
     assert yesterday_completed([], plan) is None
+
+
+def test_unfinished_big_gets_no_deferral_but_its_soft_date_rolls():
+    plan = DailyPlanState(day=YESTERDAY, must_do_ids=["big", "other"])
+    tasks = [
+        make_task("big", rock_linked=True, due=YESTERDAY),
+        make_task("other", due=YESTERDAY),
+    ]
+    result = fields(close_out_changes(tasks, plan, TODAY, 3))
+    assert ("big", "deferrals") not in result
+    assert ("big", "last_deferred") not in result
+    assert result[("big", "due")] == TODAY
+    assert result[("other", "deferrals")] == 1
+
+
+def test_big_id_is_the_first_must_do_only_if_rock_linked():
+    plan = DailyPlanState(day=YESTERDAY, must_do_ids=["a", "b"])
+    rock = [make_task("a", rock_linked=True), make_task("b")]
+    plain = [make_task("a"), make_task("b", rock_linked=True)]
+    assert big_id(rock, plan) == "a"
+    assert big_id(plain, plan) is None
+    assert big_id(rock, None) is None
+    assert big_id(rock, DailyPlanState(day=YESTERDAY)) is None

@@ -10,10 +10,18 @@ def planned_ids(plan: DailyPlanState | None) -> set[str]:
     return set(plan.must_do_ids) | set(plan.quick_win_ids)
 
 
+def big_id(tasks: list[Task], plan: DailyPlanState | None) -> str | None:
+    if plan is None or not plan.must_do_ids:
+        return None
+    first = plan.must_do_ids[0]
+    return first if any(t.id == first and t.rock_linked for t in tasks) else None
+
+
 def close_out_changes(
     tasks: list[Task], plan: DailyPlanState | None, today: date, deferral_limit: int
 ) -> list[FieldChange]:
     planned = planned_ids(plan)
+    big = big_id(tasks, plan)
     changes = []
     for task in tasks:
         if (
@@ -23,7 +31,9 @@ def close_out_changes(
         ):
             continue
         deferrals = task.deferrals
-        if task.last_deferred is None or task.last_deferred < plan.day:
+        if task.id != big and (
+            task.last_deferred is None or task.last_deferred < plan.day
+        ):
             deferrals += 1
             changes.append(
                 change(task, "deferrals", deferrals, f"planned {plan.day}, not done")
