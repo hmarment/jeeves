@@ -41,6 +41,10 @@ empty fields only.
 - `confidential`: true if the title or summary matches a word in the Preferences
   `confidential_keywords`, or is clearly about people, pay, hiring or legal matters. When
   unsure, true.
+- `part_of`: id of an open task whose title starts with a prefix in the Preferences
+  `bucket_prefixes` (for example `Tech sweep`) when the new task is plainly part of that work;
+  with several open instances take the one with the nearest `Due`, else the newest. Otherwise
+  omit.
 - `duplicate_of`: id of an open task with the same intent; `duplicate_certain` only when the
   titles are near-identical and from the same source.
 Omit fields you can't judge. Never infer for closed tasks.
