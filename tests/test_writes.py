@@ -409,3 +409,9 @@ def test_inferred_confidential_title_is_hidden_in_the_no_focus_section():
         "plan_writes"
     ][0]["body_lines"]
     assert "Hire CRO" not in "\n".join(body)
+
+
+def test_parent_task_encodes_as_relation():
+    from jeeves.writes import encode
+
+    assert encode("Parent-task", ["p1"]) == {"relation": [{"id": "p1"}]}

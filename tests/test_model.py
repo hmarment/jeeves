@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from jeeves.model import Preferences, Snapshot, apply_changes, change
+from jeeves.model import PlanResult, Preferences, Snapshot, apply_changes, change
 from tests.factories import TODAY, at, make_event, make_task
 
 
@@ -80,3 +80,11 @@ def test_birthday_message_is_a_message_task_not_a_gift():
     assert make_task(title="Message 🎁 Ann — happy birthday").is_birthday_message
     assert not make_task(title="Buy gift for 🎁 Ann").is_birthday_message
     assert not make_task(title="Message the team").is_birthday_message
+
+
+def test_big_preferences_defaults():
+    prefs = Preferences()
+    assert prefs.big_minutes == {"S": 30, "M": 120, "L": 180}
+    assert prefs.big_max_share == 0.6
+    assert prefs.bucket_prefixes == ["Tech sweep"]
+    assert PlanResult(status="planned").big is None

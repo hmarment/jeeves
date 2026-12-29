@@ -44,6 +44,7 @@ PROPERTY_TYPES = {
     "Decision queue": "relation",
     "Backlog review": "relation",
     "Birthday messages": "relation",
+    "Parent-task": "relation",
     "Date": "title",
     "Run note": "rich_text",
 }
