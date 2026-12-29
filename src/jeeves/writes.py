@@ -174,7 +174,7 @@ def _no_focus_lines(
     return lines
 
 
-def _triage_text(item: TriageItem) -> str:
+def _triage_text(item: TriageItem, parent_title: str | None = None) -> str:
     parts = [
         f"{label} {value}"
         for label, value in (
@@ -184,6 +184,8 @@ def _triage_text(item: TriageItem) -> str:
         )
         if value is not None
     ]
+    if item.part_of is not None:
+        parts.append(f'part of "{parent_title}" [parent {item.part_of}]')
     if item.confidential:
         parts.append("Confidential yes")
     return "; ".join(parts)
@@ -202,7 +204,12 @@ def _new_task_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     for item in result.new_tasks:
         flagged = [_confidential_flag(item.task_id)] if item.confidential else []
         title = _log_title(tasks.get(item.task_id), item.task_id, flagged)
-        lines.append(f"- {title}: {_triage_text(item)} [{item.task_id}]")
+        parent = (
+            _log_title(tasks.get(item.part_of), item.part_of, [])
+            if item.part_of
+            else None
+        )
+        lines.append(f"- {title}: {_triage_text(item, parent)} [{item.task_id}]")
     if result.new_tasks_more:
         lines.append(f"- … and {result.new_tasks_more} more")
     return lines
@@ -254,6 +261,19 @@ def _covered_lines(
     return lines
 
 
+def _includes_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
+    if not result.includes:
+        return []
+
+    def title(task_id: str) -> str:
+        return _log_title(tasks.get(task_id), task_id, [])
+
+    return ["## Includes"] + [
+        f"- {title(item.parent_id)}: {', '.join(title(c) for c in item.child_ids)}"
+        for item in result.includes
+    ]
+
+
 def _errand_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     if not result.errand_ids:
         return []
@@ -301,6 +321,7 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
     lines.extend(_no_focus_lines(snapshot, result, tasks))
     lines.extend(_relevant_lines(result, tasks))
     lines.extend(_covered_lines(snapshot, result, tasks))
+    lines.extend(_includes_lines(result, tasks))
     lines.extend(_errand_lines(result, tasks))
     lines.append("## Calendar")
     for block in result.blocks_create:

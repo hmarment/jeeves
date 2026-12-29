@@ -12,11 +12,13 @@ from jeeves.deferrals import (
 )
 from jeeves.dm import render_dm
 from jeeves.droppable import droppable_meetings
+from jeeves.grouping import children_of_planned
 from jeeves.hygiene import duplicate_changes, inference_changes, soft_roll_changes
 from jeeves.model import (
     PARKED_STATUS,
     BlockDelete,
     FieldChange,
+    IncludedTasks,
     PlanResult,
     Preferences,
     Snapshot,
@@ -31,7 +33,7 @@ from jeeves.relevant import (
     errand_ids,
 )
 from jeeves.review import backlog_review, is_first_planned_day_of_week
-from jeeves.selection import select
+from jeeves.selection import Selection, select
 from jeeves.today import today_changes
 from jeeves.triage import new_task_triage
 from jeeves.workday import (
@@ -67,6 +69,20 @@ def _metrics(tasks: list[Task], today: date, prefs: Preferences) -> dict[str, in
     }
 
 
+def _planned(selection: Selection) -> set[str]:
+    return set(selection.must_do_ids) | set(selection.quick_win_ids)
+
+
+def _includes(tasks: list[Task], selection: Selection) -> list[IncludedTasks]:
+    planned = _planned(selection)
+    includes = []
+    for parent, children in children_of_planned(tasks, planned).items():
+        shown = [child for child in children if child not in planned]
+        if shown:
+            includes.append(IncludedTasks(parent_id=parent, child_ids=shown))
+    return includes
+
+
 def decide(snapshot: Snapshot) -> PlanResult:
     today, prefs, events = snapshot.today, snapshot.prefs, snapshot.events
     if not is_working_day(today, events):
@@ -88,7 +104,9 @@ def decide(snapshot: Snapshot) -> PlanResult:
         changes.extend(step)
         tasks = apply_changes(tasks, step)
 
-    new_tasks, new_tasks_more = new_task_triage(tasks, snapshot.inferences, today)
+    new_tasks, new_tasks_more = new_task_triage(
+        tasks, snapshot.inferences, today, bucket_prefixes=prefs.bucket_prefixes
+    )
     run(inference_changes(tasks, snapshot.inferences))
     duplicates, uncertain = duplicate_changes(tasks, snapshot.inferences)
     run(duplicates)
@@ -129,13 +147,30 @@ def decide(snapshot: Snapshot) -> PlanResult:
         kept,
         big,
     )
+    child_ids = {
+        child
+        for children in children_of_planned(tasks, _planned(selection)).values()
+        for child in children
+    }
+    if child_ids:
+        selection = select(
+            tasks,
+            today,
+            horizon_end,
+            focus,
+            prefs,
+            frozen | declined | covered_ids | child_ids,
+            kept,
+            big,
+        )
+    includes = _includes(tasks, selection)
     message_ids = birthday_message_ids(tasks, today)
     planned = selection.must_do_ids + selection.quick_win_ids + message_ids
     run(today_changes(tasks, planned, today))
 
     shown, more = also_relevant(
         tasks,
-        set(selection.must_do_ids) | set(selection.quick_win_ids) | covered_ids,
+        _planned(selection) | covered_ids | {c for i in includes for c in i.child_ids},
         today,
         horizon_end,
         frozen,
@@ -184,6 +219,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
         over_capacity_minutes=selection.over_capacity_minutes,
         big=big,
         covered=covered,
+        includes=includes,
         yesterday_completed=completed,
         dm_text=render_dm(
             today,

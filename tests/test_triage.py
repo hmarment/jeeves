@@ -65,3 +65,24 @@ def test_likely_confidential_is_flagged_only_when_not_already_confidential():
     sensitive = fresh(confidential=True)
     items, _ = triage([sensitive], {"n": Inference(size="S", confidential=True)})
     assert items[0].confidential is None
+
+
+def test_part_of_is_proposed_only_for_bucket_parents():
+    bucket = make_task("bucket", title="Tech sweep: MRs and maintenance")
+    other = make_task("other", title="Quarterly plan")
+    tasks = [
+        bucket,
+        other,
+        fresh("a"),
+        fresh("b"),
+        fresh("c"),
+        fresh("d", parent_id="bucket"),
+    ]
+    inferences = {
+        "a": Inference(part_of="bucket"),
+        "b": Inference(part_of="other"),
+        "c": Inference(part_of="missing"),
+        "d": Inference(part_of="bucket"),
+    }
+    items, _ = new_task_triage(tasks, inferences, TODAY, bucket_prefixes=["Tech sweep"])
+    assert [(i.task_id, i.part_of) for i in items] == [("a", "bucket")]

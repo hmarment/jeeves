@@ -1,6 +1,6 @@
 from datetime import date, time
 
-from jeeves.model import DailyPlanState, Inference, Preferences
+from jeeves.model import DailyPlanState, IncludedTasks, Inference, Preferences
 from jeeves.plan import decide
 from tests.factories import TODAY, YESTERDAY, at, make_event, make_snapshot, make_task
 
@@ -313,3 +313,24 @@ def test_covered_task_is_not_planned_and_not_listed_as_relevant():
     assert [c.task_id for c in result.covered] == ["c"]
     assert "c" not in result.must_do_ids + result.quick_win_ids
     assert "c" not in {item.task_id for item in result.also_relevant}
+
+
+def test_child_of_a_planned_parent_is_shown_under_it():
+    tasks = [
+        hard_task("tech", size="M"),
+        hard_task("child", parent_id="tech"),
+        make_task("a"),
+        make_task("b"),
+        make_task("c"),
+    ]
+    result = decide(make_snapshot(tasks))
+    assert result.must_do_ids == ["tech", "a", "b"]
+    assert result.includes == [IncludedTasks(parent_id="tech", child_ids=["child"])]
+    assert "child" not in {item.task_id for item in result.also_relevant}
+
+
+def test_child_of_an_unplanned_parent_plans_normally():
+    tasks = [make_task("p", status="Done"), hard_task("child", parent_id="p")]
+    result = decide(make_snapshot(tasks))
+    assert "child" in result.must_do_ids
+    assert result.includes == []

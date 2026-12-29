@@ -8,6 +8,7 @@ from jeeves.model import (
     DailyPlanState,
     DroppableMeeting,
     FieldChange,
+    IncludedTasks,
     PlanResult,
     TriageItem,
 )
@@ -508,3 +509,45 @@ def test_covered_section_follows_also_relevant_and_hides_confidential_titles():
     assert lines[start + 1] == "- Catch up with Dana: Dana catch up 15:00–16:00"
     assert lines[start + 2] == "- 🔒 confidential task: Thu 08 Oct 10:00–11:00"
     assert "Comp" not in "\n".join(lines)
+
+
+def test_new_task_line_proposes_the_parent_and_hides_confidential_titles():
+    snapshot = make_snapshot(
+        [
+            make_task("bucket", title="Tech sweep: MRs"),
+            make_task("n", title="Review MR"),
+            make_task("c", title="Comp band", confidential=True),
+        ]
+    )
+    result = PlanResult(
+        status="planned",
+        new_tasks=[
+            TriageItem(task_id="n", size="S", part_of="bucket"),
+            TriageItem(task_id="c", size="S", part_of="bucket"),
+        ],
+    )
+    lines = _body_for(snapshot, result)
+    start = lines.index("## New tasks")
+    assert lines[start + 1] == (
+        '- Review MR: Size S; part of "Tech sweep: MRs" [parent bucket] [n]'
+    )
+    assert "Comp band" not in "\n".join(lines)
+
+
+def test_includes_section_lists_children_under_their_parent():
+    snapshot = make_snapshot(
+        [
+            make_task("p", title="Tech sweep: MRs"),
+            make_task("c1", title="JIRA | ASQ-1 retire ingestion"),
+            make_task("c2", title="Comp band", confidential=True),
+        ]
+    )
+    result = PlanResult(
+        status="planned",
+        includes=[IncludedTasks(parent_id="p", child_ids=["c1", "c2"])],
+    )
+    lines = _body_for(snapshot, result)
+    start = lines.index("## Includes")
+    assert lines[start + 1] == (
+        "- Tech sweep: MRs: JIRA | ASQ-1 retire ingestion, 🔒 confidential task"
+    )
