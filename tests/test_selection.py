@@ -1,6 +1,6 @@
 from datetime import date
 
-from jeeves.model import Preferences
+from jeeves.model import BigPick, Preferences
 from jeeves.selection import select
 from tests.factories import TODAY, YESTERDAY, make_task
 
@@ -192,3 +192,40 @@ def test_no_quick_wins_on_a_day_without_focus_time():
     result = pick(tasks, focus=0)
     assert result.quick_win_ids == []
     assert result.no_focus_due_today_ids == ["hard_s"]
+
+
+def big_pick(task_id="big", minutes=120):
+    return BigPick(task_id=task_id, minutes=minutes, why="Rock task, due today")
+
+
+def pick_with_big(tasks, focus=480, big=None):
+    return select(
+        tasks, TODAY, HORIZON, focus, Preferences(), set(), big=big or big_pick()
+    )
+
+
+def test_big_is_first_and_an_extra_slot():
+    tasks = [make_task("big", rock_linked=True)] + [
+        make_task(f"w{i}") for i in range(4)
+    ]
+    assert pick_with_big(tasks).must_do_ids == ["big", "w0", "w1", "w2"]
+
+
+def test_big_minutes_are_charged_to_the_budget():
+    tasks = [make_task("big", rock_linked=True)] + [
+        make_task(f"w{i}") for i in range(3)
+    ]
+    result = pick_with_big(tasks, focus=300)
+    assert result.must_do_ids == ["big", "w0"]
+    assert result.capacity_skipped_ids == ["w1", "w2"]
+
+
+def test_hard_due_today_still_plans_over_budget_with_a_big():
+    tasks = [
+        make_task("big", rock_linked=True),
+        make_task("hard", due=TODAY, deadline_type="Hard"),
+        make_task("w0"),
+    ]
+    result = pick_with_big(tasks, focus=200)
+    assert result.must_do_ids == ["big", "hard"]
+    assert result.over_capacity_minutes == 40

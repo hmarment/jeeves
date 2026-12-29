@@ -1,5 +1,5 @@
 from jeeves.booking import QUICK_WINS_TITLE, plan_blocks
-from jeeves.model import Preferences
+from jeeves.model import BigPick, Preferences
 from tests.factories import at, make_task
 
 NOW = at(7, 30)
@@ -59,3 +59,27 @@ def test_no_block_when_no_slot_meets_minimum():
 def test_quick_wins_fall_back_to_earliest_slot():
     blocks = plan_blocks([], True, [(at(9), at(10))], NOW, Preferences())
     assert spans(blocks) == [(None, at(9), at(9, 30))]
+
+
+def big_for(task, minutes=120):
+    return BigPick(task_id=task.id, minutes=minutes, why="Rock task, due today")
+
+
+def test_big_block_is_booked_first_in_the_largest_gap():
+    big = make_task("big", title="Build plan", rock_linked=True)
+    other = make_task("b", size="S")
+    gaps = [(at(9), at(10)), (at(12), at(15, 20))]
+    blocks = plan_blocks([big, other], True, gaps, NOW, Preferences(), big=big_for(big))
+    assert blocks[0].title == "🎯 Big: Build plan"
+    assert (blocks[0].start, blocks[0].end) == (at(12), at(14))
+    assert any(b.title == QUICK_WINS_TITLE for b in blocks)
+    assert [b.task_id for b in blocks].count("big") == 1
+
+
+def test_confidential_big_block_is_private_and_untitled():
+    big = make_task("big", title="Restructure plan", confidential=True)
+    block = plan_blocks(
+        [big], False, [(at(9), at(14))], NOW, Preferences(), big=big_for(big)
+    )[0]
+    assert block.title == "🎯 Focus block"
+    assert block.private

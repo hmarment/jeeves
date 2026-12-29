@@ -1,10 +1,14 @@
 from datetime import datetime, timedelta
 
-from jeeves.model import BlockCreate, Preferences, Task
+from jeeves.model import BigPick, BlockCreate, Preferences, Task
 from jeeves.selection import minutes_for
 from jeeves.workday import Interval
 
 QUICK_WINS_TITLE = "🎯 Quick wins"
+
+
+def big_title(task: Task) -> str:
+    return "🎯 Focus block" if task.confidential else f"🎯 Big: {task.title}"
 
 
 def block_title(task: Task) -> str:
@@ -29,16 +33,43 @@ def _take(
     return None
 
 
+def _take_largest(
+    free: list[Interval], needed: timedelta, minimum: timedelta
+) -> Interval | None:
+    index = max(range(len(free)), key=lambda i: free[i][1] - free[i][0], default=None)
+    if index is None:
+        return None
+    window = [free[index]]
+    slot = _take(window, needed, minimum)
+    if slot is not None:
+        free[index : index + 1] = window
+    return slot
+
+
 def plan_blocks(
     must_dos: list[Task],
     quick_wins: bool,
     intervals: list[Interval],
     now: datetime,
     prefs: Preferences,
+    big: BigPick | None = None,
 ) -> list[BlockCreate]:
     free = list(intervals)
     minimum = timedelta(minutes=prefs.min_block_minutes)
     blocks = []
+    big_task = next((t for t in must_dos if big and t.id == big.task_id), None)
+    if big_task is not None:
+        slot = _take_largest(free, timedelta(minutes=big.minutes), minimum)
+        if slot:
+            blocks.append(
+                BlockCreate(
+                    task_id=big_task.id,
+                    start=slot[0],
+                    end=slot[1],
+                    title=big_title(big_task),
+                    private=big_task.confidential,
+                )
+            )
     if quick_wins:
         length = timedelta(minutes=prefs.quick_wins_minutes)
         preferred = datetime.combine(now.date(), prefs.quick_wins_start, now.tzinfo)
@@ -54,7 +85,7 @@ def plan_blocks(
                 )
             )
     for task in must_dos:
-        if task.area == "Personal":
+        if task is big_task or task.area == "Personal":
             continue
         needed = timedelta(minutes=minutes_for(task, prefs))
         slot = _take(free, needed, minimum)

@@ -39,3 +39,20 @@ def test_dm_counts_birthday_messages_separately():
     assert "1 birthday message to send." in render_dm(
         TODAY, 60, None, 0, 0, birthday_messages=1
     )
+
+
+def test_dm_names_the_big_and_hides_a_confidential_title():
+    text = render_dm(
+        TODAY,
+        150,
+        make_task(title="Write plan"),
+        0,
+        0,
+        big=make_task(title="Write plan"),
+    )
+    assert "Big today: Write plan" in text
+    assert "First must-do" not in text
+    secret = make_task(title="Hire CRO", confidential=True)
+    hidden = render_dm(TODAY, 150, secret, 0, 0, big=secret)
+    assert "Hire CRO" not in hidden
+    assert "Big today: (confidential)" in hidden
