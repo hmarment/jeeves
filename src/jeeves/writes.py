@@ -238,6 +238,22 @@ def _relevant_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     return lines
 
 
+def _covered_lines(
+    snapshot: Snapshot, result: PlanResult, tasks: dict[str, Task]
+) -> list[str]:
+    if not result.covered:
+        return []
+    lines = ["## Covered by calendar"]
+    for item in result.covered:
+        task = tasks.get(item.task_id)
+        when = f"{item.start:%H:%M}–{item.end:%H:%M}"
+        if item.start.date() != snapshot.today:
+            when = f"{item.start:%a %d %b} {when}"
+        event = "" if task is not None and task.confidential else f"{item.event_title} "
+        lines.append(f"- {_log_title(task, item.task_id, [])}: {event}{when}")
+    return lines
+
+
 def _errand_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     if not result.errand_ids:
         return []
@@ -284,6 +300,7 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
     lines.extend(_new_task_lines(result, tasks))
     lines.extend(_no_focus_lines(snapshot, result, tasks))
     lines.extend(_relevant_lines(result, tasks))
+    lines.extend(_covered_lines(snapshot, result, tasks))
     lines.extend(_errand_lines(result, tasks))
     lines.append("## Calendar")
     for block in result.blocks_create:

@@ -4,6 +4,7 @@ from jeeves.model import (
     AlsoRelevant,
     BigPick,
     BlockCreate,
+    CoveredTask,
     DailyPlanState,
     DroppableMeeting,
     FieldChange,
@@ -476,3 +477,34 @@ def test_confidential_big_and_alternative_titles_are_hidden():
 def test_no_big_leaves_the_body_unchanged():
     lines = _body_for(make_snapshot([make_task("t1")]), PlanResult(status="planned"))
     assert lines[0] == "## Change log"
+
+
+def test_covered_section_follows_also_relevant_and_hides_confidential_titles():
+    snapshot = make_snapshot(
+        [
+            make_task("a", title="Catch up with Dana"),
+            make_task("c", title="Comp band", confidential=True),
+            make_task("r", title="Prep board deck"),
+        ]
+    )
+    result = PlanResult(
+        status="planned",
+        also_relevant=[AlsoRelevant(task_id="r", reason="High priority")],
+        covered=[
+            CoveredTask(
+                task_id="a", event_title="Dana catch up", start=at(15), end=at(16)
+            ),
+            CoveredTask(
+                task_id="c",
+                event_title="Comp discussion",
+                start=at(10, day=date(2026, 10, 8)),
+                end=at(11, day=date(2026, 10, 8)),
+            ),
+        ],
+    )
+    lines = _body_for(snapshot, result)
+    start = lines.index("## Covered by calendar")
+    assert start > lines.index("## Also relevant, not planned")
+    assert lines[start + 1] == "- Catch up with Dana: Dana catch up 15:00–16:00"
+    assert lines[start + 2] == "- 🔒 confidential task: Thu 08 Oct 10:00–11:00"
+    assert "Comp" not in "\n".join(lines)

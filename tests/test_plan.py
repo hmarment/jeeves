@@ -304,3 +304,12 @@ def test_confidential_big_title_is_not_in_the_dm():
     result = day(rock_task("r", title="Hire CRO plan", confidential=True))
     assert "Hire CRO" not in result.dm_text
     assert "Big today: (confidential)" in result.dm_text
+
+
+def test_covered_task_is_not_planned_and_not_listed_as_relevant():
+    task = make_task("c", title="Catch up with Dana", due=TODAY)
+    meeting = make_event(title="Dana catch up", start=at(15), end=at(16))
+    result = decide(make_snapshot([task], [meeting]))
+    assert [c.task_id for c in result.covered] == ["c"]
+    assert "c" not in result.must_do_ids + result.quick_win_ids
+    assert "c" not in {item.task_id for item in result.also_relevant}

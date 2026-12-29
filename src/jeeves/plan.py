@@ -2,6 +2,7 @@ from datetime import date
 
 from jeeves.big import pick_big
 from jeeves.booking import plan_blocks
+from jeeves.coverage import covered_by_events
 from jeeves.deferrals import (
     close_out_changes,
     declined_ids,
@@ -114,8 +115,19 @@ def decide(snapshot: Snapshot) -> PlanResult:
     if big is not None:
         frozen = frozen - {big.task_id}
         queue = [task_id for task_id in queue if task_id != big.task_id]
+    covered = covered_by_events(
+        tasks, events, snapshot.now, today, horizon_end, big.task_id if big else None
+    )
+    covered_ids = {item.task_id for item in covered}
     selection = select(
-        tasks, today, horizon_end, focus, prefs, frozen | declined, kept, big
+        tasks,
+        today,
+        horizon_end,
+        focus,
+        prefs,
+        frozen | declined | covered_ids,
+        kept,
+        big,
     )
     message_ids = birthday_message_ids(tasks, today)
     planned = selection.must_do_ids + selection.quick_win_ids + message_ids
@@ -123,7 +135,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
 
     shown, more = also_relevant(
         tasks,
-        set(selection.must_do_ids) | set(selection.quick_win_ids),
+        set(selection.must_do_ids) | set(selection.quick_win_ids) | covered_ids,
         today,
         horizon_end,
         frozen,
@@ -171,6 +183,7 @@ def decide(snapshot: Snapshot) -> PlanResult:
         ],
         over_capacity_minutes=selection.over_capacity_minutes,
         big=big,
+        covered=covered,
         yesterday_completed=completed,
         dm_text=render_dm(
             today,
