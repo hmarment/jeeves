@@ -465,13 +465,13 @@ def test_big_without_alternatives_omits_that_line():
 def test_confidential_big_and_alternative_titles_are_hidden():
     snapshot = make_snapshot(
         [
-            make_task("big", title="Hire CRO plan", confidential=True),
-            make_task("a", title="Comp band", confidential=True),
+            make_task("big", title="Secret task plan", confidential=True),
+            make_task("a", title="Hidden task", confidential=True),
         ]
     )
     result = PlanResult(status="planned", big=_big(["a"]))
     text = "\n".join(_body_for(snapshot, result))
-    assert "Hire CRO" not in text and "Comp band" not in text
+    assert "Secret task" not in text and "Hidden task" not in text
     assert text.count("🔒 confidential task") == 2
 
 
@@ -484,7 +484,7 @@ def test_covered_section_follows_also_relevant_and_hides_confidential_titles():
     snapshot = make_snapshot(
         [
             make_task("a", title="Catch up with Dana"),
-            make_task("c", title="Comp band", confidential=True),
+            make_task("c", title="Hidden task", confidential=True),
             make_task("r", title="Prep board deck"),
         ]
     )
@@ -497,7 +497,7 @@ def test_covered_section_follows_also_relevant_and_hides_confidential_titles():
             ),
             CoveredTask(
                 task_id="c",
-                event_title="Comp discussion",
+                event_title="Hidden event",
                 start=at(10, day=date(2026, 10, 8)),
                 end=at(11, day=date(2026, 10, 8)),
             ),
@@ -508,7 +508,7 @@ def test_covered_section_follows_also_relevant_and_hides_confidential_titles():
     assert start > lines.index("## Also relevant, not planned")
     assert lines[start + 1] == "- Catch up with Dana: Dana catch up 15:00–16:00"
     assert lines[start + 2] == "- 🔒 confidential task: Thu 08 Oct 10:00–11:00"
-    assert "Comp" not in "\n".join(lines)
+    assert "Hidden" not in "\n".join(lines)
 
 
 def test_new_task_line_proposes_the_parent_and_hides_confidential_titles():
@@ -516,7 +516,7 @@ def test_new_task_line_proposes_the_parent_and_hides_confidential_titles():
         [
             make_task("bucket", title="Tech sweep: MRs"),
             make_task("n", title="Review MR"),
-            make_task("c", title="Comp band", confidential=True),
+            make_task("c", title="Hidden task", confidential=True),
         ]
     )
     result = PlanResult(
@@ -531,7 +531,7 @@ def test_new_task_line_proposes_the_parent_and_hides_confidential_titles():
     assert lines[start + 1] == (
         '- Review MR: Size S; part of "Tech sweep: MRs" [parent bucket] [n]'
     )
-    assert "Comp band" not in "\n".join(lines)
+    assert "Hidden task" not in "\n".join(lines)
 
 
 def test_includes_section_lists_children_under_their_parent():
@@ -539,7 +539,7 @@ def test_includes_section_lists_children_under_their_parent():
         [
             make_task("p", title="Tech sweep: MRs"),
             make_task("c1", title="JIRA | ASQ-1 retire ingestion"),
-            make_task("c2", title="Comp band", confidential=True),
+            make_task("c2", title="Hidden task", confidential=True),
         ]
     )
     result = PlanResult(

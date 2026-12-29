@@ -52,7 +52,7 @@ def test_dm_names_the_big_and_hides_a_confidential_title():
     )
     assert "Big today: Write plan" in text
     assert "First must-do" not in text
-    secret = make_task(title="Hire CRO", confidential=True)
+    secret = make_task(title="Secret task", confidential=True)
     hidden = render_dm(TODAY, 150, secret, 0, 0, big=secret)
-    assert "Hire CRO" not in hidden
+    assert "Secret task" not in hidden
     assert "Big today: (confidential)" in hidden

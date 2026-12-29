@@ -1,4 +1,4 @@
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from jeeves.model import DailyPlanState, IncludedTasks, Inference, Preferences
 from jeeves.plan import decide
@@ -301,8 +301,8 @@ def test_no_focus_day_has_no_big_and_lists_the_task():
 
 
 def test_confidential_big_title_is_not_in_the_dm():
-    result = day(rock_task("r", title="Hire CRO plan", confidential=True))
-    assert "Hire CRO" not in result.dm_text
+    result = day(rock_task("r", title="Secret task plan", confidential=True))
+    assert "Secret task" not in result.dm_text
     assert "Big today: (confidential)" in result.dm_text
 
 
@@ -334,3 +334,57 @@ def test_child_of_an_unplanned_parent_plans_normally():
     result = decide(make_snapshot(tasks))
     assert "child" in result.must_do_ids
     assert result.includes == []
+
+
+def test_rock_task_at_the_deferral_limit_is_not_the_big_and_stays_queued():
+    result = day(rock_task("r", deferrals=3))
+    assert result.big is None
+    assert "r" in result.queue_ids
+
+
+def test_stale_manual_today_rock_task_is_not_the_big_and_stays_queued():
+    stale = rock_task("r", status="Today", last_edited=TODAY - timedelta(days=20))
+    result = day(stale)
+    assert result.big is None
+    assert "r" in result.queue_ids
+
+
+def test_big_is_removed_from_the_queue_before_the_cap():
+    deferred = [make_task(f"d{i}", deferrals=3) for i in range(5)]
+    result = day(rock_task("big", size="L", priority="High"), *deferred)
+    assert result.big.task_id == "big"
+    assert sorted(result.queue_ids) == [f"d{i}" for i in range(5)]
+
+
+def test_quick_win_parent_does_not_hide_a_hard_child():
+    parent = make_task("p", size="S")
+    child = hard_task("child", size="M", parent_id="p")
+    result = decide(make_snapshot([parent, child]))
+    assert "child" in result.must_do_ids
+    assert result.includes == []
+
+
+def test_nested_children_are_all_shown_under_the_planned_ancestor():
+    tasks = [
+        hard_task("a", size="M"),
+        hard_task("b", parent_id="a"),
+        hard_task("c", parent_id="b"),
+    ]
+    result = decide(make_snapshot(tasks))
+    assert result.must_do_ids == ["a"]
+    assert result.includes == [IncludedTasks(parent_id="a", child_ids=["b", "c"])]
+    assert not {"b", "c"} & {item.task_id for item in result.also_relevant}
+
+
+def test_a_parent_entering_after_a_child_is_removed_still_hides_its_own_child():
+    tasks = [
+        hard_task("x", size="M"),
+        hard_task("xc", parent_id="x"),
+        make_task("a"),
+        make_task("y"),
+        make_task("yc", size="S", parent_id="y"),
+    ]
+    result = decide(make_snapshot(tasks))
+    assert "y" in result.must_do_ids
+    assert "yc" not in result.must_do_ids + result.quick_win_ids
+    assert {i.parent_id for i in result.includes} == {"x", "y"}

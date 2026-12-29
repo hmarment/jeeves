@@ -11,8 +11,25 @@ from jeeves.model import (
 
 PREFIXES = (*PROTECTED_PREFIXES, "Slack |")
 STOP_WORDS = frozenset(
-    {"with", "this", "that", "from", "have", "about", "your", "into", "what", "when"}
+    {
+        "with",
+        "this",
+        "that",
+        "from",
+        "have",
+        "about",
+        "your",
+        "into",
+        "what",
+        "when",
+        "meeting",
+        "weekly",
+        "review",
+        "sync",
+        "call",
+    }
 )
+ACTION_PREFIXES = ("prepare", "prep ", "draft", "write")
 MIN_SHARED_WORDS = 2
 
 
@@ -30,7 +47,8 @@ def _words(text: str) -> set[str]:
 
 def _matches(task_title: str, event_title: str) -> bool:
     task_text, event_text = _normalise(task_title), _normalise(event_title)
-    if task_text and task_text in event_text:
+    whole = re.search(rf"(?<![a-z0-9]){re.escape(task_text)}(?![a-z0-9])", event_text)
+    if task_text and whole and _words(task_text):
         return True
     return len(_words(task_text) & _words(event_text)) >= MIN_SHARED_WORDS
 
@@ -50,16 +68,17 @@ def _in_window(
 ) -> bool:
     if task.due is not None and task.due <= today:
         return event.start >= now and event.start.date() == today
-    return today <= event.start.date() <= horizon_end and event.end > now
+    last_day = horizon_end if task.due is None else min(horizon_end, task.due)
+    return today <= event.start.date() <= last_day and event.end > now
 
 
 def _never_covered(task: Task, today: date, big_id: str | None) -> bool:
-    hard_due_today = (
-        task.effective_deadline_type == "Hard"
-        and task.due is not None
-        and task.due <= today
+    hard_dated = task.effective_deadline_type == "Hard" and task.due is not None
+    return (
+        task.id == big_id
+        or hard_dated
+        or _normalise(task.title).startswith(ACTION_PREFIXES)
     )
-    return task.id == big_id or hard_due_today
 
 
 def covered_by_events(

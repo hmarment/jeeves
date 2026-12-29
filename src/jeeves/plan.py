@@ -25,7 +25,12 @@ from jeeves.model import (
     Task,
     apply_changes,
 )
-from jeeves.queue import decision_queue, frozen_ids
+from jeeves.queue import (
+    decision_queue,
+    frozen_ids,
+    queue_candidates,
+    queued_for_other_reason,
+)
 from jeeves.relevant import (
     also_relevant,
     birthday_ids,
@@ -69,14 +74,17 @@ def _metrics(tasks: list[Task], today: date, prefs: Preferences) -> dict[str, in
     }
 
 
+MAX_GROUPING_PASSES = 5
+
+
 def _planned(selection: Selection) -> set[str]:
     return set(selection.must_do_ids) | set(selection.quick_win_ids)
 
 
-def _includes(tasks: list[Task], selection: Selection) -> list[IncludedTasks]:
+def _includes(found: dict[str, list[str]], selection: Selection) -> list[IncludedTasks]:
     planned = _planned(selection)
     includes = []
-    for parent, children in children_of_planned(tasks, planned).items():
+    for parent, children in found.items():
         shown = [child for child in children if child not in planned]
         if shown:
             includes.append(IncludedTasks(parent_id=parent, child_ids=shown))
@@ -128,42 +136,31 @@ def decide(snapshot: Snapshot) -> PlanResult:
         focus,
         longest_gap(intervals),
         prefs,
-        declined,
+        declined | queued_for_other_reason(tasks, uncertain, prefs, today, events),
     )
     if big is not None:
         frozen = frozen - {big.task_id}
-        queue = [task_id for task_id in queue if task_id != big.task_id]
+        queue = [
+            task_id
+            for task_id in queue_candidates(tasks, uncertain, prefs, today, events)
+            if task_id != big.task_id
+        ][: prefs.queue_cap]
     covered = covered_by_events(
         tasks, events, snapshot.now, today, horizon_end, big.task_id if big else None
     )
     covered_ids = {item.task_id for item in covered}
-    selection = select(
-        tasks,
-        today,
-        horizon_end,
-        focus,
-        prefs,
-        frozen | declined | covered_ids,
-        kept,
-        big,
-    )
-    child_ids = {
-        child
-        for children in children_of_planned(tasks, _planned(selection)).values()
-        for child in children
-    }
-    if child_ids:
+    base_excluded = frozen | declined | covered_ids
+    hidden: set[str] = set()
+    for _ in range(MAX_GROUPING_PASSES):
         selection = select(
-            tasks,
-            today,
-            horizon_end,
-            focus,
-            prefs,
-            frozen | declined | covered_ids | child_ids,
-            kept,
-            big,
+            tasks, today, horizon_end, focus, prefs, base_excluded | hidden, kept, big
         )
-    includes = _includes(tasks, selection)
+        found = children_of_planned(tasks, set(selection.must_do_ids))
+        fresh = {c for children in found.values() for c in children} - hidden
+        if not fresh:
+            break
+        hidden |= fresh
+    includes = _includes(found, selection)
     message_ids = birthday_message_ids(tasks, today)
     planned = selection.must_do_ids + selection.quick_win_ids + message_ids
     run(today_changes(tasks, planned, today))

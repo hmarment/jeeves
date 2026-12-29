@@ -21,3 +21,14 @@ def test_planner_set_today_children_are_included_unlike_manual_ones():
         "c", parent_id="p", status="Today", planned_by_pa=date(2026, 10, 6)
     )
     assert children_of_planned([child], {"p"}) == {"p": ["c"]}
+
+
+def test_descendants_attach_to_the_planned_ancestor_and_cycles_terminate():
+    tasks = [
+        make_task("a"),
+        make_task("b", parent_id="a"),
+        make_task("c", parent_id="b"),
+        make_task("x", parent_id="y"),
+        make_task("y", parent_id="x"),
+    ]
+    assert children_of_planned(tasks, {"a"}) == {"a": ["b", "c"]}

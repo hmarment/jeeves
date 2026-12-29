@@ -22,7 +22,7 @@ def test_title_contained_in_event_title_matches_after_prefix_strip():
     tasks = [
         make_task("a", title="Quarterly review", due=TODAY),
         make_task("b", title="Slack | Budget sync", due=TODAY),
-        make_task("c", title="90 | Roadmap talk", due=TODAY + timedelta(days=3)),
+        make_task("c", title="90 | Roadmap talk"),
     ]
     events = [
         event_today("Quarterly review prep", 15),
@@ -100,3 +100,37 @@ def test_result_carries_the_event():
         at(15),
         at(16),
     )
+
+
+def test_hard_tasks_are_never_covered_even_when_due_later():
+    task = make_task(
+        "a", title="Catch up with Dana", due=TOMORROW, deadline_type="Hard"
+    )
+    event = make_event(
+        title="Dana catch up", start=at(10, day=TOMORROW), end=at(11, day=TOMORROW)
+    )
+    assert covered([task], [event]) == []
+
+
+def test_events_after_the_due_date_do_not_cover_a_soft_task():
+    task = make_task("a", title="Catch up with Dana", due=TOMORROW)
+    late = TODAY + timedelta(days=4)
+    event = make_event(
+        title="Dana catch up", start=at(10, day=late), end=at(11, day=late)
+    )
+    assert covered([task], [event]) == []
+
+
+def test_matching_is_by_whole_word_and_preparation_is_not_attendance():
+    assert (
+        covered(
+            [make_task("a", title="HR", due=TODAY)], [event_today("Chris three hrs")]
+        )
+        == []
+    )
+    assert (
+        covered([make_task("b", title="Plan", due=TODAY)], [event_today("Planning")])
+        == []
+    )
+    prep = make_task("c", title="Prepare board meeting deck", due=TODAY)
+    assert covered([prep], [event_today("Board meeting")]) == []

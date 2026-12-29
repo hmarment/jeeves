@@ -77,7 +77,7 @@ def test_big_block_is_booked_first_in_the_largest_gap():
 
 
 def test_confidential_big_block_is_private_and_untitled():
-    big = make_task("big", title="Restructure plan", confidential=True)
+    big = make_task("big", title="Secret plan", confidential=True)
     block = plan_blocks(
         [big], False, [(at(9), at(14))], NOW, Preferences(), big=big_for(big)
     )[0]

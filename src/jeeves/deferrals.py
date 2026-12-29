@@ -1,7 +1,9 @@
-from datetime import date
+from datetime import date, timedelta
 
 from jeeves.hygiene import roll_due
 from jeeves.model import DailyPlanState, FieldChange, Task, change
+
+BIG_DUE_WINDOW_DAYS = 4
 
 
 def planned_ids(plan: DailyPlanState | None) -> set[str]:
@@ -14,7 +16,12 @@ def big_id(tasks: list[Task], plan: DailyPlanState | None) -> str | None:
     if plan is None or not plan.must_do_ids:
         return None
     first = plan.must_do_ids[0]
-    return first if any(t.id == first and t.rock_linked for t in tasks) else None
+    near = plan.day + timedelta(days=BIG_DUE_WINDOW_DAYS)
+    is_big = any(
+        t.id == first and t.rock_linked and t.due is not None and t.due <= near
+        for t in tasks
+    )
+    return first if is_big else None
 
 
 def close_out_changes(

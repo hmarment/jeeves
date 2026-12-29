@@ -86,9 +86,23 @@ def test_unfinished_big_gets_no_deferral_but_its_soft_date_rolls():
 
 def test_big_id_is_the_first_must_do_only_if_rock_linked():
     plan = DailyPlanState(day=YESTERDAY, must_do_ids=["a", "b"])
-    rock = [make_task("a", rock_linked=True), make_task("b")]
-    plain = [make_task("a"), make_task("b", rock_linked=True)]
+    rock = [make_task("a", rock_linked=True, due=YESTERDAY), make_task("b")]
+    plain = [make_task("a"), make_task("b", rock_linked=True, due=YESTERDAY)]
     assert big_id(rock, plan) == "a"
     assert big_id(plain, plan) is None
     assert big_id(rock, None) is None
     assert big_id(rock, DailyPlanState(day=YESTERDAY)) is None
+
+
+def test_big_id_needs_a_due_date_near_the_plan_day():
+    from datetime import timedelta
+
+    plan = DailyPlanState(day=YESTERDAY, must_do_ids=["a"])
+    undated = [make_task("a", rock_linked=True)]
+    far = [make_task("a", rock_linked=True, due=YESTERDAY + timedelta(days=9))]
+    near = [make_task("a", rock_linked=True, due=YESTERDAY)]
+    assert big_id(undated, plan) is None
+    assert big_id(far, plan) is None
+    assert big_id(near, plan) == "a"
+    result = fields(close_out_changes(undated, plan, TODAY, 3))
+    assert result[("a", "deferrals")] == 1

@@ -36,6 +36,26 @@ def queue_candidates(
     return [task.id for task in candidates]
 
 
+def queued_for_other_reason(
+    tasks: list[Task],
+    uncertain_duplicates: list[str],
+    prefs: Preferences,
+    today: date,
+    events: list[CalendarEvent] = (),
+) -> set[str]:
+    uncertain = set(uncertain_duplicates)
+    return {
+        task.id
+        for task in tasks
+        if task.is_open
+        and (
+            task.deferrals >= prefs.deferral_limit
+            or task.id in uncertain
+            or is_stale_manual_today(task, today, prefs, events)
+        )
+    }
+
+
 def _urgency(task: Task) -> tuple:
     if task.effective_deadline_type == "Hard" and task.due is not None:
         return (0, task.due, task.created, task.id)
