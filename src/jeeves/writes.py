@@ -208,6 +208,24 @@ def _new_task_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     return lines
 
 
+def _big_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
+    big = result.big
+    if big is None:
+        return []
+
+    def title(task_id: str) -> str:
+        return _log_title(tasks.get(task_id), task_id, [])
+
+    lines = [
+        "## Big",
+        f"- Big: {title(big.task_id)} ({big.why}, {big.minutes} min)",
+    ]
+    if big.alternative_ids:
+        names = ", ".join(title(task_id) for task_id in big.alternative_ids)
+        lines.append(f"- Alternatives: {names}")
+    return lines
+
+
 def _relevant_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     if not result.also_relevant:
         return []
@@ -243,7 +261,7 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
         if mode == "auto"
         else "## Would change (trial – nothing applied)"
     )
-    lines = [heading]
+    lines = _big_lines(result, tasks) + [heading]
     grouped: dict[str, list[FieldChange]] = {}
     for item in result.changes:
         grouped.setdefault(item.task_id, []).append(item)

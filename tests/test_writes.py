@@ -2,6 +2,7 @@ from datetime import date
 
 from jeeves.model import (
     AlsoRelevant,
+    BigPick,
     BlockCreate,
     DailyPlanState,
     DroppableMeeting,
@@ -415,3 +416,63 @@ def test_parent_task_encodes_as_relation():
     from jeeves.writes import encode
 
     assert encode("Parent-task", ["p1"]) == {"relation": [{"id": "p1"}]}
+
+
+def _body_for(snapshot, result):
+    out = build_writes(snapshot, result, {"pages": []}, "db", "auto")
+    return out["plan_writes"][0]["body_lines"]
+
+
+def _big(alternatives=()):
+    return BigPick(
+        task_id="big",
+        minutes=120,
+        why="Rock task, due today, High",
+        alternative_ids=list(alternatives),
+    )
+
+
+def test_body_starts_with_the_big_and_its_alternatives():
+    snapshot = make_snapshot(
+        [
+            make_task("big", title="Build the plan"),
+            make_task("a", title="Second Rock task"),
+            make_task("b", title="Hard item"),
+        ]
+    )
+    result = PlanResult(status="planned", big=_big(["a", "b"]))
+    lines = _body_for(snapshot, result)
+    assert lines[:3] == [
+        "## Big",
+        "- Big: Build the plan (Rock task, due today, High, 120 min)",
+        "- Alternatives: Second Rock task, Hard item",
+    ]
+    assert lines[3] == "## Change log"
+
+
+def test_big_without_alternatives_omits_that_line():
+    snapshot = make_snapshot([make_task("big", title="Build the plan")])
+    lines = _body_for(snapshot, PlanResult(status="planned", big=_big()))
+    assert lines[:2] == [
+        "## Big",
+        "- Big: Build the plan (Rock task, due today, High, 120 min)",
+    ]
+    assert lines[2] == "## Change log"
+
+
+def test_confidential_big_and_alternative_titles_are_hidden():
+    snapshot = make_snapshot(
+        [
+            make_task("big", title="Hire CRO plan", confidential=True),
+            make_task("a", title="Comp band", confidential=True),
+        ]
+    )
+    result = PlanResult(status="planned", big=_big(["a"]))
+    text = "\n".join(_body_for(snapshot, result))
+    assert "Hire CRO" not in text and "Comp band" not in text
+    assert text.count("🔒 confidential task") == 2
+
+
+def test_no_big_leaves_the_body_unchanged():
+    lines = _body_for(make_snapshot([make_task("t1")]), PlanResult(status="planned"))
+    assert lines[0] == "## Change log"
