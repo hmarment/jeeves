@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import date
 
-from jeeves.model import PARKED_STATUS, SELECTABLE_STATUSES, Preferences, Task
+from jeeves.model import PARKED_STATUS, SELECTABLE_STATUSES, BigPick, Preferences, Task
 
 PRIORITY_RANK = {"Very High": 0, "High": 1, "Medium": 2, "Low": 3, "Very Low": 4}
 
@@ -75,16 +75,23 @@ def select(
     prefs: Preferences,
     excluded: set[str],
     kept: set[str] = frozenset(),
+    big: BigPick | None = None,
 ) -> Selection:
+    big_ids = {big.task_id} if big else set()
     candidates = sorted(
-        (task for task in tasks if _is_candidate(task, excluded, today, horizon_end)),
+        (
+            task
+            for task in tasks
+            if _is_candidate(task, excluded | big_ids, today, horizon_end)
+        ),
         key=lambda task: _rank_key(task, today, horizon_end),
     )
     ordered = sorted(candidates, key=lambda task: _precedence(task, today, kept))
     budget = max(focus - prefs.quick_wins_minutes, 0)
     below_minimum = focus < prefs.min_block_minutes
     slots = {"Work": prefs.work_must_dos, "Personal": prefs.personal_must_dos}
-    must_dos, used = [], 0
+    must_dos = [task for task in tasks if task.id in big_ids]
+    used = big.minutes if big else 0
     no_focus_due_today, capacity_skipped = [], []
     for task in ordered:
         area = task.area or "Work"

@@ -351,3 +351,9 @@ def test_google_event_without_organizer_or_attendees_uses_defaults():
     assert event.organizer_self is True
     assert event.my_response is None
     assert event.optional is False
+
+
+def test_parent_task_relation_becomes_parent_id():
+    assert task_from_page(notion_task(**{"Parent-task": ["p1"]})).parent_id == "p1"
+    assert task_from_page(notion_task(**{"Parent-task": []})).parent_id is None
+    assert task_from_page(notion_task()).parent_id is None

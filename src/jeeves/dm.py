@@ -12,15 +12,17 @@ def render_dm(
     birthdays: int = 0,
     no_focus: bool = False,
     birthday_messages: int = 0,
+    big: Task | None = None,
 ) -> str:
     lines = [
         f"☀️ Plan for {day:%a %d %b} is ready: {focus // 60}h{focus % 60:02d} focus time."
     ]
     if no_focus:
         lines.append("No focus time today.")
-    if first is not None:
-        title = "(confidential)" if first.confidential else first.title
-        lines.append(f"First must-do: {title}")
+    lead, label = (big, "Big today") if big is not None else (first, "First must-do")
+    if lead is not None:
+        title = "(confidential)" if lead.confidential else lead.title
+        lines.append(f"{label}: {title}")
     if queue_size:
         plural = "s" if queue_size != 1 else ""
         lines.append(f"{queue_size} decision{plural} waiting.")

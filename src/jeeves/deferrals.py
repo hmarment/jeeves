@@ -1,7 +1,9 @@
-from datetime import date
+from datetime import date, timedelta
 
 from jeeves.hygiene import roll_due
 from jeeves.model import DailyPlanState, FieldChange, Task, change
+
+BIG_DUE_WINDOW_DAYS = 4
 
 
 def planned_ids(plan: DailyPlanState | None) -> set[str]:
@@ -10,10 +12,23 @@ def planned_ids(plan: DailyPlanState | None) -> set[str]:
     return set(plan.must_do_ids) | set(plan.quick_win_ids)
 
 
+def big_id(tasks: list[Task], plan: DailyPlanState | None) -> str | None:
+    if plan is None or not plan.must_do_ids:
+        return None
+    first = plan.must_do_ids[0]
+    near = plan.day + timedelta(days=BIG_DUE_WINDOW_DAYS)
+    is_big = any(
+        t.id == first and t.rock_linked and t.due is not None and t.due <= near
+        for t in tasks
+    )
+    return first if is_big else None
+
+
 def close_out_changes(
     tasks: list[Task], plan: DailyPlanState | None, today: date, deferral_limit: int
 ) -> list[FieldChange]:
     planned = planned_ids(plan)
+    big = big_id(tasks, plan)
     changes = []
     for task in tasks:
         if (
@@ -23,7 +38,9 @@ def close_out_changes(
         ):
             continue
         deferrals = task.deferrals
-        if task.last_deferred is None or task.last_deferred < plan.day:
+        if task.id != big and (
+            task.last_deferred is None or task.last_deferred < plan.day
+        ):
             deferrals += 1
             changes.append(
                 change(task, "deferrals", deferrals, f"planned {plan.day}, not done")

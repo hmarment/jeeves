@@ -2,10 +2,13 @@ from datetime import date
 
 from jeeves.model import (
     AlsoRelevant,
+    BigPick,
     BlockCreate,
+    CoveredTask,
     DailyPlanState,
     DroppableMeeting,
     FieldChange,
+    IncludedTasks,
     PlanResult,
     TriageItem,
 )
@@ -409,3 +412,142 @@ def test_inferred_confidential_title_is_hidden_in_the_no_focus_section():
         "plan_writes"
     ][0]["body_lines"]
     assert "Hire CRO" not in "\n".join(body)
+
+
+def test_parent_task_encodes_as_relation():
+    from jeeves.writes import encode
+
+    assert encode("Parent-task", ["p1"]) == {"relation": [{"id": "p1"}]}
+
+
+def _body_for(snapshot, result):
+    out = build_writes(snapshot, result, {"pages": []}, "db", "auto")
+    return out["plan_writes"][0]["body_lines"]
+
+
+def _big(alternatives=()):
+    return BigPick(
+        task_id="big",
+        minutes=120,
+        why="Rock task, due today, High",
+        alternative_ids=list(alternatives),
+    )
+
+
+def test_body_starts_with_the_big_and_its_alternatives():
+    snapshot = make_snapshot(
+        [
+            make_task("big", title="Build the plan"),
+            make_task("a", title="Second Rock task"),
+            make_task("b", title="Hard item"),
+        ]
+    )
+    result = PlanResult(status="planned", big=_big(["a", "b"]))
+    lines = _body_for(snapshot, result)
+    assert lines[:3] == [
+        "## Big",
+        "- Big: Build the plan (Rock task, due today, High, 120 min)",
+        "- Alternatives: Second Rock task, Hard item",
+    ]
+    assert lines[3] == "## Change log"
+
+
+def test_big_without_alternatives_omits_that_line():
+    snapshot = make_snapshot([make_task("big", title="Build the plan")])
+    lines = _body_for(snapshot, PlanResult(status="planned", big=_big()))
+    assert lines[:2] == [
+        "## Big",
+        "- Big: Build the plan (Rock task, due today, High, 120 min)",
+    ]
+    assert lines[2] == "## Change log"
+
+
+def test_confidential_big_and_alternative_titles_are_hidden():
+    snapshot = make_snapshot(
+        [
+            make_task("big", title="Secret task plan", confidential=True),
+            make_task("a", title="Hidden task", confidential=True),
+        ]
+    )
+    result = PlanResult(status="planned", big=_big(["a"]))
+    text = "\n".join(_body_for(snapshot, result))
+    assert "Secret task" not in text and "Hidden task" not in text
+    assert text.count("🔒 confidential task") == 2
+
+
+def test_no_big_leaves_the_body_unchanged():
+    lines = _body_for(make_snapshot([make_task("t1")]), PlanResult(status="planned"))
+    assert lines[0] == "## Change log"
+
+
+def test_covered_section_follows_also_relevant_and_hides_confidential_titles():
+    snapshot = make_snapshot(
+        [
+            make_task("a", title="Catch up with Dana"),
+            make_task("c", title="Hidden task", confidential=True),
+            make_task("r", title="Prep board deck"),
+        ]
+    )
+    result = PlanResult(
+        status="planned",
+        also_relevant=[AlsoRelevant(task_id="r", reason="High priority")],
+        covered=[
+            CoveredTask(
+                task_id="a", event_title="Dana catch up", start=at(15), end=at(16)
+            ),
+            CoveredTask(
+                task_id="c",
+                event_title="Hidden event",
+                start=at(10, day=date(2026, 10, 8)),
+                end=at(11, day=date(2026, 10, 8)),
+            ),
+        ],
+    )
+    lines = _body_for(snapshot, result)
+    start = lines.index("## Covered by calendar")
+    assert start > lines.index("## Also relevant, not planned")
+    assert lines[start + 1] == "- Catch up with Dana: Dana catch up 15:00–16:00"
+    assert lines[start + 2] == "- 🔒 confidential task: Thu 08 Oct 10:00–11:00"
+    assert "Hidden" not in "\n".join(lines)
+
+
+def test_new_task_line_proposes_the_parent_and_hides_confidential_titles():
+    snapshot = make_snapshot(
+        [
+            make_task("bucket", title="Tech sweep: MRs"),
+            make_task("n", title="Review MR"),
+            make_task("c", title="Hidden task", confidential=True),
+        ]
+    )
+    result = PlanResult(
+        status="planned",
+        new_tasks=[
+            TriageItem(task_id="n", size="S", part_of="bucket"),
+            TriageItem(task_id="c", size="S", part_of="bucket"),
+        ],
+    )
+    lines = _body_for(snapshot, result)
+    start = lines.index("## New tasks")
+    assert lines[start + 1] == (
+        '- Review MR: Size S; part of "Tech sweep: MRs" [parent bucket] [n]'
+    )
+    assert "Hidden task" not in "\n".join(lines)
+
+
+def test_includes_section_lists_children_under_their_parent():
+    snapshot = make_snapshot(
+        [
+            make_task("p", title="Tech sweep: MRs"),
+            make_task("c1", title="JIRA | ASQ-1 retire ingestion"),
+            make_task("c2", title="Hidden task", confidential=True),
+        ]
+    )
+    result = PlanResult(
+        status="planned",
+        includes=[IncludedTasks(parent_id="p", child_ids=["c1", "c2"])],
+    )
+    lines = _body_for(snapshot, result)
+    start = lines.index("## Includes")
+    assert lines[start + 1] == (
+        "- Tech sweep: MRs: JIRA | ASQ-1 retire ingestion, 🔒 confidential task"
+    )

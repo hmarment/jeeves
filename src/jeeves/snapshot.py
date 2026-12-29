@@ -88,6 +88,7 @@ def task_from_page(page: dict) -> Task:
         last_reviewed=berlin_date(props.get("Last reviewed")),
         rock_linked=any("Rock" in str(name) for name in projects),
         tags=[str(tag) for tag in props.get("Tags") or []],
+        parent_id=(props.get("Parent-task") or [None])[0],
     )
 
 

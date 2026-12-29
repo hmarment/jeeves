@@ -1,6 +1,6 @@
-from datetime import date
+from datetime import date, time, timedelta
 
-from jeeves.model import DailyPlanState, Inference
+from jeeves.model import DailyPlanState, IncludedTasks, Inference, Preferences
 from jeeves.plan import decide
 from tests.factories import TODAY, YESTERDAY, at, make_event, make_snapshot, make_task
 
@@ -238,3 +238,153 @@ def test_manual_today_task_that_does_not_fit_is_shown_not_dropped():
     assert [(i.task_id, i.reason) for i in result.also_relevant] == [
         ("w", "no focus time")
     ]
+
+
+def rock_task(task_id="r", **overrides):
+    return make_task(task_id, **{"rock_linked": True, "due": TODAY, **overrides})
+
+
+def hard_task(task_id, **overrides):
+    return make_task(
+        task_id, **{"due": TODAY, "deadline_type": "Hard", "size": "S", **overrides}
+    )
+
+
+def day(*tasks, work_end=time(13, 40), events=()):
+    prefs = Preferences(work_end=work_end)
+    return decide(make_snapshot(list(tasks), list(events), prefs=prefs))
+
+
+def test_big_shape_of_a_day_with_rock_work_and_hard_items():
+    result = day(
+        rock_task("g3", priority="High"),
+        rock_task("g4", priority="High", size="S", deadline_type=None),
+        hard_task("h1"),
+        hard_task("h2"),
+        hard_task("h3", size="M"),
+    )
+    assert result.big.task_id == "g3"
+    assert result.must_do_ids[0] == "g3"
+    assert {"h1", "h2", "h3"} <= set(result.must_do_ids)
+    assert result.blocks_create[0].title.startswith("🎯 Big:")
+
+
+def test_no_rock_candidate_means_no_big():
+    result = day(make_task("a", due=TODAY, deadline_type="Hard"))
+    assert result.big is None
+    assert result.must_do_ids == ["a"]
+
+
+def test_rock_l_task_becomes_big_and_leaves_the_queue():
+    result = day(rock_task("big", size="L", priority="High"))
+    assert result.big.task_id == "big"
+    assert "big" not in result.queue_ids
+    assert "big" not in {item.task_id for item in result.also_relevant}
+    assert result.must_do_ids == ["big"]
+
+
+def test_fragmented_day_caps_the_big_to_the_largest_gap():
+    meetings = [
+        make_event("m1", start=at(9, 50), end=at(10)),
+        make_event("m2", start=at(11), end=at(11, 10)),
+    ]
+    result = day(rock_task(), work_end=time(11, 30), events=meetings)
+    assert result.focus_minutes == 80
+    assert result.big.minutes == 40
+
+
+def test_no_focus_day_has_no_big_and_lists_the_task():
+    result = day(rock_task("r"), work_end=time(9, 20))
+    assert result.big is None
+    reasons = {item.task_id: item.reason for item in result.also_relevant}
+    assert "no focus time" in reasons["r"]
+
+
+def test_confidential_big_title_is_not_in_the_dm():
+    result = day(rock_task("r", title="Secret task plan", confidential=True))
+    assert "Secret task" not in result.dm_text
+    assert "Big today: (confidential)" in result.dm_text
+
+
+def test_covered_task_is_not_planned_and_not_listed_as_relevant():
+    task = make_task("c", title="Catch up with Dana", due=TODAY)
+    meeting = make_event(title="Dana catch up", start=at(15), end=at(16))
+    result = decide(make_snapshot([task], [meeting]))
+    assert [c.task_id for c in result.covered] == ["c"]
+    assert "c" not in result.must_do_ids + result.quick_win_ids
+    assert "c" not in {item.task_id for item in result.also_relevant}
+
+
+def test_child_of_a_planned_parent_is_shown_under_it():
+    tasks = [
+        hard_task("tech", size="M"),
+        hard_task("child", parent_id="tech"),
+        make_task("a"),
+        make_task("b"),
+        make_task("c"),
+    ]
+    result = decide(make_snapshot(tasks))
+    assert result.must_do_ids == ["tech", "a", "b"]
+    assert result.includes == [IncludedTasks(parent_id="tech", child_ids=["child"])]
+    assert "child" not in {item.task_id for item in result.also_relevant}
+
+
+def test_child_of_an_unplanned_parent_plans_normally():
+    tasks = [make_task("p", status="Done"), hard_task("child", parent_id="p")]
+    result = decide(make_snapshot(tasks))
+    assert "child" in result.must_do_ids
+    assert result.includes == []
+
+
+def test_rock_task_at_the_deferral_limit_is_not_the_big_and_stays_queued():
+    result = day(rock_task("r", deferrals=3))
+    assert result.big is None
+    assert "r" in result.queue_ids
+
+
+def test_stale_manual_today_rock_task_is_not_the_big_and_stays_queued():
+    stale = rock_task("r", status="Today", last_edited=TODAY - timedelta(days=20))
+    result = day(stale)
+    assert result.big is None
+    assert "r" in result.queue_ids
+
+
+def test_big_is_removed_from_the_queue_before_the_cap():
+    deferred = [make_task(f"d{i}", deferrals=3) for i in range(5)]
+    result = day(rock_task("big", size="L", priority="High"), *deferred)
+    assert result.big.task_id == "big"
+    assert sorted(result.queue_ids) == [f"d{i}" for i in range(5)]
+
+
+def test_quick_win_parent_does_not_hide_a_hard_child():
+    parent = make_task("p", size="S")
+    child = hard_task("child", size="M", parent_id="p")
+    result = decide(make_snapshot([parent, child]))
+    assert "child" in result.must_do_ids
+    assert result.includes == []
+
+
+def test_nested_children_are_all_shown_under_the_planned_ancestor():
+    tasks = [
+        hard_task("a", size="M"),
+        hard_task("b", parent_id="a"),
+        hard_task("c", parent_id="b"),
+    ]
+    result = decide(make_snapshot(tasks))
+    assert result.must_do_ids == ["a"]
+    assert result.includes == [IncludedTasks(parent_id="a", child_ids=["b", "c"])]
+    assert not {"b", "c"} & {item.task_id for item in result.also_relevant}
+
+
+def test_a_parent_entering_after_a_child_is_removed_still_hides_its_own_child():
+    tasks = [
+        hard_task("x", size="M"),
+        hard_task("xc", parent_id="x"),
+        make_task("a"),
+        make_task("y"),
+        make_task("yc", size="S", parent_id="y"),
+    ]
+    result = decide(make_snapshot(tasks))
+    assert "y" in result.must_do_ids
+    assert "yc" not in result.must_do_ids + result.quick_win_ids
+    assert {i.parent_id for i in result.includes} == {"x", "y"}

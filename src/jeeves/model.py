@@ -48,6 +48,7 @@ class Task(Frozen):
     last_reviewed: date | None = None
     rock_linked: bool = False
     tags: list[str] = []
+    parent_id: str | None = None
 
     @property
     def is_open(self) -> bool:
@@ -120,6 +121,9 @@ class Preferences(Frozen):
     recent_soft_days: int = 30
     week_ahead_working_days: int = 5
     backlog_review_count: int = 3
+    big_minutes: dict[str, int] = {"S": 30, "M": 120, "L": 180}
+    big_max_share: float = 0.6
+    bucket_prefixes: list[str] = ["Tech sweep"]
     busy_focus_keywords: list[str] = ["Lunch"]
     ooo_keywords: list[str] = ["OOO", "Out of office", "Holiday", "Urlaub", "Vacation"]
     confidential_keywords: list[str] = [
@@ -150,6 +154,7 @@ class Inference(Frozen):
     confidential: bool | None = None
     duplicate_of: str | None = None
     duplicate_certain: bool = False
+    part_of: str | None = None
 
 
 class Snapshot(Frozen):
@@ -205,11 +210,31 @@ class TriageItem(Frozen):
     size: Size | None = None
     deadline_type: DeadlineType | None = None
     confidential: bool | None = None
+    part_of: str | None = None
 
 
 class AlsoRelevant(Frozen):
     task_id: str
     reason: str
+
+
+class BigPick(Frozen):
+    task_id: str
+    minutes: int
+    why: str
+    alternative_ids: list[str] = []
+
+
+class CoveredTask(Frozen):
+    task_id: str
+    event_title: str
+    start: datetime
+    end: datetime
+
+
+class IncludedTasks(Frozen):
+    parent_id: str
+    child_ids: list[str]
 
 
 class PlanResult(Frozen):
@@ -238,6 +263,9 @@ class PlanResult(Frozen):
     deferral_limit_count: int = 0
     yesterday_completed: int | None = None
     dm_text: str = ""
+    big: BigPick | None = None
+    covered: list[CoveredTask] = []
+    includes: list[IncludedTasks] = []
 
 
 class ResetProposal(Frozen):

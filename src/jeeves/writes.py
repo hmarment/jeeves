@@ -44,6 +44,7 @@ PROPERTY_TYPES = {
     "Decision queue": "relation",
     "Backlog review": "relation",
     "Birthday messages": "relation",
+    "Parent-task": "relation",
     "Date": "title",
     "Run note": "rich_text",
 }
@@ -173,7 +174,7 @@ def _no_focus_lines(
     return lines
 
 
-def _triage_text(item: TriageItem) -> str:
+def _triage_text(item: TriageItem, parent_title: str | None = None) -> str:
     parts = [
         f"{label} {value}"
         for label, value in (
@@ -183,6 +184,8 @@ def _triage_text(item: TriageItem) -> str:
         )
         if value is not None
     ]
+    if item.part_of is not None:
+        parts.append(f'part of "{parent_title}" [parent {item.part_of}]')
     if item.confidential:
         parts.append("Confidential yes")
     return "; ".join(parts)
@@ -201,9 +204,32 @@ def _new_task_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     for item in result.new_tasks:
         flagged = [_confidential_flag(item.task_id)] if item.confidential else []
         title = _log_title(tasks.get(item.task_id), item.task_id, flagged)
-        lines.append(f"- {title}: {_triage_text(item)} [{item.task_id}]")
+        parent = (
+            _log_title(tasks.get(item.part_of), item.part_of, [])
+            if item.part_of
+            else None
+        )
+        lines.append(f"- {title}: {_triage_text(item, parent)} [{item.task_id}]")
     if result.new_tasks_more:
         lines.append(f"- … and {result.new_tasks_more} more")
+    return lines
+
+
+def _big_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
+    big = result.big
+    if big is None:
+        return []
+
+    def title(task_id: str) -> str:
+        return _log_title(tasks.get(task_id), task_id, [])
+
+    lines = [
+        "## Big",
+        f"- Big: {title(big.task_id)} ({big.why}, {big.minutes} min)",
+    ]
+    if big.alternative_ids:
+        names = ", ".join(title(task_id) for task_id in big.alternative_ids)
+        lines.append(f"- Alternatives: {names}")
     return lines
 
 
@@ -217,6 +243,35 @@ def _relevant_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
     if result.also_relevant_more:
         lines.append(f"- … and {result.also_relevant_more} more")
     return lines
+
+
+def _covered_lines(
+    snapshot: Snapshot, result: PlanResult, tasks: dict[str, Task]
+) -> list[str]:
+    if not result.covered:
+        return []
+    lines = ["## Covered by calendar"]
+    for item in result.covered:
+        task = tasks.get(item.task_id)
+        when = f"{item.start:%H:%M}–{item.end:%H:%M}"
+        if item.start.date() != snapshot.today:
+            when = f"{item.start:%a %d %b} {when}"
+        event = "" if task is not None and task.confidential else f"{item.event_title} "
+        lines.append(f"- {_log_title(task, item.task_id, [])}: {event}{when}")
+    return lines
+
+
+def _includes_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
+    if not result.includes:
+        return []
+
+    def title(task_id: str) -> str:
+        return _log_title(tasks.get(task_id), task_id, [])
+
+    return ["## Includes"] + [
+        f"- {title(item.parent_id)}: {', '.join(title(c) for c in item.child_ids)}"
+        for item in result.includes
+    ]
 
 
 def _errand_lines(result: PlanResult, tasks: dict[str, Task]) -> list[str]:
@@ -242,7 +297,7 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
         if mode == "auto"
         else "## Would change (trial – nothing applied)"
     )
-    lines = [heading]
+    lines = _big_lines(result, tasks) + [heading]
     grouped: dict[str, list[FieldChange]] = {}
     for item in result.changes:
         grouped.setdefault(item.task_id, []).append(item)
@@ -265,6 +320,8 @@ def _log_lines(snapshot: Snapshot, result: PlanResult, mode: str) -> list[str]:
     lines.extend(_new_task_lines(result, tasks))
     lines.extend(_no_focus_lines(snapshot, result, tasks))
     lines.extend(_relevant_lines(result, tasks))
+    lines.extend(_covered_lines(snapshot, result, tasks))
+    lines.extend(_includes_lines(result, tasks))
     lines.extend(_errand_lines(result, tasks))
     lines.append("## Calendar")
     for block in result.blocks_create:
